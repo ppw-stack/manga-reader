@@ -18,6 +18,8 @@ struct RemoteLibraryView: View {
     @State private var copiedAddress = false
     @State private var showAddSourceSheet = false
     @State private var isRefreshing = false
+    @State private var scanner = RemoteLibraryScanner.shared
+    @State private var sourcePendingDelete: RemoteSource?
 
     private var selfHostedSources: [RemoteSource] { sources.filter { $0.isSelfHosted } }
     private var cloudDriveSources: [RemoteSource] { sources.filter { $0.isCloudDrive } }
@@ -37,33 +39,39 @@ struct RemoteLibraryView: View {
                 }
 
                 // 分组 1：自托管与局域网
-                sectionHeader("自托管与局域网")
-                VStack(spacing: 10) {
-                    ForEach(selfHostedSources) { source in
-                        NavigationLink {
-                            RemoteDirectoryBrowserView(source: source, onOpenVolume: onOpenVolume)
-                        } label: {
-                            selfHostedRow(source)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            sourceContextMenu(source)
+                if !selfHostedSources.isEmpty {
+                    sectionHeader("自托管与局域网")
+                    VStack(spacing: 10) {
+                        ForEach(selfHostedSources) { source in
+                            NavigationLink {
+                                RemoteDirectoryBrowserView(source: source, onOpenVolume: onOpenVolume)
+                            } label: {
+                                selfHostedRow(source)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                sourceContextMenu(source)
+                            }
                         }
                     }
+                } else {
+                    emptyRemoteCard
                 }
 
                 // 分组 2：云盘直连（精简卡片，不内嵌缓存进度条，SPEC §5.2）
-                sectionHeader("云盘直连")
-                VStack(spacing: 10) {
-                    ForEach(cloudDriveSources) { source in
-                        NavigationLink {
-                            RemoteDirectoryBrowserView(source: source, onOpenVolume: onOpenVolume)
-                        } label: {
-                            cloudDriveRow(source)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            sourceContextMenu(source)
+                if !cloudDriveSources.isEmpty {
+                    sectionHeader("云盘直连")
+                    VStack(spacing: 10) {
+                        ForEach(cloudDriveSources) { source in
+                            NavigationLink {
+                                RemoteDirectoryBrowserView(source: source, onOpenVolume: onOpenVolume)
+                            } label: {
+                                cloudDriveRow(source)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                sourceContextMenu(source)
+                            }
                         }
                     }
                 }
@@ -105,6 +113,69 @@ struct RemoteLibraryView: View {
         .sheet(isPresented: $showAddSourceSheet) {
             AddRemoteSourceSheet()
         }
+        .alert("删除远程源", isPresented: Binding(
+            get: { sourcePendingDelete != nil },
+            set: { if !$0 { sourcePendingDelete = nil } }
+        )) {
+            Button("同时移除该源扫描入书架的作品", role: .destructive) {
+                if let src = sourcePendingDelete {
+                    deleteRemoteSource(src, removeScannedSeries: true)
+                }
+                sourcePendingDelete = nil
+            }
+            Button("仅删除远程源（保留书架记录）") {
+                if let src = sourcePendingDelete {
+                    deleteRemoteSource(src, removeScannedSeries: false)
+                }
+                sourcePendingDelete = nil
+            }
+            Button("取消", role: .cancel) { sourcePendingDelete = nil }
+        } message: {
+            Text("是否同时从书架移除由「\(sourcePendingDelete?.name ?? "")」扫描入库的远端作品？")
+        }
+    }
+
+    private func deleteRemoteSource(_ source: RemoteSource, removeScannedSeries: Bool) {
+        let targetID = source.id
+        if removeScannedSeries {
+            let desc = FetchDescriptor<ComicSeries>(predicate: #Predicate { $0.remoteSourceID == targetID })
+            if let linked = try? modelContext.fetch(desc) {
+                for s in linked {
+                    ComicImporter.deleteSeries(s, from: modelContext)
+                }
+            }
+        }
+        KeychainService.shared.deleteSecret(forAccount: targetID.uuidString)
+        modelContext.delete(source)
+        try? modelContext.save()
+    }
+
+    private var emptyRemoteCard: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "server.rack")
+                .font(.system(size: 32))
+                .foregroundStyle(ThemeTokens.accentPrimary)
+            Text("尚未添加 NAS / 远程书库")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(ThemeTokens.textPrimary)
+            Text("添加 SMB、WebDAV 或 Komga 书库后，进入目录点击「扫描入书架」即可将漫画同步到书架。")
+                .font(.system(size: 13))
+                .foregroundStyle(ThemeTokens.textSecondary)
+                .multilineTextAlignment(.center)
+            Button {
+                showAddSourceSheet = true
+            } label: {
+                Label("添加远程源", systemImage: "plus")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 9)
+                    .background(ThemeTokens.accentPrimary, in: Capsule())
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .lightSurfaceCard()
     }
 
     private func refreshAllSources() {
@@ -135,6 +206,18 @@ struct RemoteLibraryView: View {
 
     @ViewBuilder
     private func sourceContextMenu(_ source: RemoteSource) -> some View {
+        if !source.libraryFolders.isEmpty {
+            Button {
+                Task {
+                    for folder in source.libraryFolders {
+                        _ = await scanner.scanFolder(source: source, folderURL: folder, context: modelContext)
+                    }
+                }
+            } label: {
+                Label("扫描已绑定书库目录 (\(source.libraryFolders.count))", systemImage: "arrow.triangle.2.circlepath")
+            }
+        }
+
         Button {
             Task {
                 let password = KeychainService.shared.loadSecret(forAccount: source.id.uuidString)
@@ -155,9 +238,7 @@ struct RemoteLibraryView: View {
         }
 
         Button(role: .destructive) {
-            KeychainService.shared.deleteSecret(forAccount: source.id.uuidString)
-            modelContext.delete(source)
-            try? modelContext.save()
+            sourcePendingDelete = source
         } label: {
             Label("删除远程源", systemImage: "trash")
         }
@@ -201,8 +282,16 @@ struct RemoteLibraryView: View {
                     .foregroundStyle(ThemeTokens.textSecondary)
                     .lineLimit(1)
 
-                if !source.capabilities.isEmpty {
+                if !source.capabilities.isEmpty || !source.libraryFolders.isEmpty {
                     HStack(spacing: 6) {
+                        if !source.libraryFolders.isEmpty {
+                            PillBadge(
+                                text: "\(source.libraryFolders.count) 个书库目录",
+                                foreground: ThemeTokens.statusSuccess,
+                                background: ThemeTokens.statusSuccess.opacity(0.14),
+                                icon: "books.vertical"
+                            )
+                        }
                         ForEach(source.capabilities, id: \.self) { cap in
                             PillBadge(text: cap)
                         }
@@ -478,6 +567,8 @@ struct RemoteDirectoryBrowserView: View {
     @State private var downloadManager = DownloadManager.shared
     @State private var smbDownloadProgress: [String: Double] = [:]
     @State private var showCloudAuthSheet = false
+    @State private var scanner = RemoteLibraryScanner.shared
+    @State private var scanBannerMessage: String?
 
     private var authHeader: String? {
         guard let user = source.username, !user.isEmpty,
@@ -518,19 +609,57 @@ struct RemoteDirectoryBrowserView: View {
                     }
                 }
 
-                Button("刷新") {
-                    loadCurrentDirectory()
+                if let cur = currentURL {
+                    let isBound = source.hasLibraryFolder(cur.absoluteString)
+                    Button {
+                        bindAndScanCurrentFolder(cur)
+                    } label: {
+                        Label(isBound ? "重新扫描" : "扫描入书架", systemImage: isBound ? "checkmark.circle.fill" : "plus.rectangle.on.folder")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(isBound ? ThemeTokens.statusSuccess : ThemeTokens.accentPrimary, in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .disabled(scanner.isScanning)
                 }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(ThemeTokens.accentPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(ThemeTokens.accentPrimary.opacity(0.12), in: Capsule())
-                .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
             .padding(.vertical, 10)
             .background(ThemeTokens.surfaceCard)
+
+            if scanner.isScanning {
+                HStack(spacing: 8) {
+                    ProgressView().scaleEffect(0.8)
+                    Text(scanner.statusText.isEmpty ? "正在扫描目录入书架..." : scanner.statusText)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ThemeTokens.accentPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
+                .padding(.vertical, 8)
+                .background(ThemeTokens.accentPrimary.opacity(0.08))
+            } else if let banner = scanBannerMessage {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(ThemeTokens.statusSuccess)
+                    Text(banner)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                    Spacer()
+                    Button {
+                        scanBannerMessage = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(ThemeTokens.textMuted)
+                    }
+                }
+                .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
+                .padding(.vertical, 8)
+                .background(ThemeTokens.statusSuccess.opacity(0.1))
+            }
 
             Divider()
 
@@ -805,6 +934,22 @@ struct RemoteDirectoryBrowserView: View {
                 await MainActor.run {
                     smbDownloadProgress.removeValue(forKey: key)
                     errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func bindAndScanCurrentFolder(_ url: URL) {
+        source.addLibraryFolder(url.absoluteString)
+        try? modelContext.save()
+        scanBannerMessage = nil
+        Task {
+            let result = await scanner.scanFolder(source: source, folderURL: url.absoluteString, context: modelContext)
+            await MainActor.run {
+                if let err = scanner.lastError {
+                    scanBannerMessage = "扫描失败：\(err)"
+                } else {
+                    scanBannerMessage = "已入书架：发现 \(result.discoveredFiles) 卷（新增 \(result.addedSeries) 部 · \(result.addedVolumes) 卷），封面后台提取中"
                 }
             }
         }

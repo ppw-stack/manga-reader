@@ -33,6 +33,7 @@ struct BookshelfView: View {
     @State private var showFileImporter = false
     @State private var pendingCBRURL: URL?
     @State private var importErrorMessage: String?
+    @State private var scanner = RemoteLibraryScanner.shared
 
     private var visibleSeries: [ComicSeries] {
         allSeries.filter { series in
@@ -87,6 +88,18 @@ struct BookshelfView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
+                        if scanner.isScanning {
+                            HStack(spacing: 8) {
+                                ProgressView().scaleEffect(0.85)
+                                Text(scanner.statusText.isEmpty ? "正在同步远程书库..." : scanner.statusText)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(ThemeTokens.accentPrimary)
+                                Spacer()
+                            }
+                            .padding(12)
+                            .lightSurfaceCard(cornerRadius: 12)
+                        }
+
                         headerStatsRow
                         filterPillsBar
 
@@ -102,6 +115,9 @@ struct BookshelfView: View {
                     }
                     .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
                     .padding(.bottom, 24)
+                }
+                .refreshable {
+                    await scanner.scanAllConfiguredSources(context: modelContext)
                 }
             }
         }

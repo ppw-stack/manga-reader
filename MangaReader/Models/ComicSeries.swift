@@ -79,6 +79,8 @@ public final class ComicSeries {
     public var coverCachePath: String?
     public var sourceType: SourceProtocol
     public var sourceName: String          // 如 "家庭 NAS · 流式直读"
+    public var remoteSourceID: UUID?       // 关联的远程源 ID（本地导入为 nil）
+    public var remoteFolderURL: String?    // 关联的远程书库扫描目录 URL
     public var defaultDirection: ReadingDirection
     public var isPrivateVault: Bool        // 是否归入 Face ID 隐私书架
     public var lastReadAt: Date?
@@ -96,6 +98,8 @@ public final class ComicSeries {
         coverCachePath: String? = nil,
         sourceType: SourceProtocol = .local,
         sourceName: String = "本地导入",
+        remoteSourceID: UUID? = nil,
+        remoteFolderURL: String? = nil,
         defaultDirection: ReadingDirection = .rtl,
         isPrivateVault: Bool = false,
         lastReadAt: Date? = nil,
@@ -110,6 +114,8 @@ public final class ComicSeries {
         self.coverCachePath = coverCachePath
         self.sourceType = sourceType
         self.sourceName = sourceName
+        self.remoteSourceID = remoteSourceID
+        self.remoteFolderURL = remoteFolderURL
         self.defaultDirection = defaultDirection
         self.isPrivateVault = isPrivateVault
         self.lastReadAt = lastReadAt

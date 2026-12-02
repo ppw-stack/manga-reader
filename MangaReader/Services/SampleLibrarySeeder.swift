@@ -1,8 +1,43 @@
 import Foundation
 import SwiftData
 
-/// 100% 原创无版权演示数据播种器（严格遵守 App Store Guideline 5.2，SPEC §8.2）
+/// 演示数据与旧版模拟数据清理工具
 public enum SampleLibrarySeeder {
+    private static let legacyCleanupDefaultsKey = "com.mangareader.didCleanupLegacyMockData.v1"
+
+    /// 一次性精准清理旧版自动播种的模拟书目与占位远程源，完整保留用户真实配置的 SMB/WebDAV 源与本地导入漫画
+    @MainActor
+    public static func removeLegacyMockDataIfNeeded(context: ModelContext) {
+        guard !UserDefaults.standard.bool(forKey: legacyCleanupDefaultsKey) else { return }
+
+        // 1. 清理封面路径为 bundle:// 的旧版模拟书目
+        if let allSeries = try? context.fetch(FetchDescriptor<ComicSeries>()) {
+            for series in allSeries {
+                if let cover = series.coverCachePath, cover.hasPrefix("bundle://") {
+                    context.delete(series)
+                }
+            }
+        }
+
+        // 2. 清理旧版默认占位远程源（绝不触碰用户自己添加的真实源）
+        let legacyMockHosts: Set<String> = [
+            "smb://192.168.1.10/Comics",
+            "https://komga.local:25600/opds/v1.2/catalog",
+            "https://dav.nas.local/manga",
+            "icloud://MangaReader/Library",
+            "openapi://alipan/Comics",
+            "openapi://baidupan/Comics"
+        ]
+        if let allSources = try? context.fetch(FetchDescriptor<RemoteSource>()) {
+            for source in allSources where legacyMockHosts.contains(source.hostURL) {
+                context.delete(source)
+            }
+        }
+
+        try? context.save()
+        UserDefaults.standard.set(true, forKey: legacyCleanupDefaultsKey)
+    }
+
     @MainActor
     public static func seedIfEmpty(context: ModelContext) {
         let existingSeriesCount = (try? context.fetchCount(FetchDescriptor<ComicSeries>())) ?? 0

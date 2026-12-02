@@ -856,28 +856,55 @@ struct ImmersiveReaderView: View {
             return
         }
 
-        // 若无本地缓存且 remotePath 是 smb:// URL，则启用 SMB 局部字节流直读
+        // 若无本地缓存且 remotePath 是 smb:// URL：CBZ/ZIP 走流式直读，PDF/CBR 自动下载至临时缓存后打开
         if let remoteStr = volume.remotePath,
            remoteStr.lowercased().hasPrefix("smb://") {
             let creds = resolveRemoteCredentials()
-            Task {
-                do {
-                    let reader = try await SMBZipArchiveReader.open(
-                        urlString: remoteStr,
-                        username: creds.username,
-                        password: creds.password
-                    )
-                    await MainActor.run {
-                        smbZipReader = reader
-                        if reader.pageCount > 0 {
-                            volume.totalPages = reader.pageCount
-                            volume.currentPage = min(volume.currentPage, reader.pageCount)
+            let fmt = volume.fileFormat.uppercased()
+            if fmt == "CBZ" || fmt == "ZIP" {
+                Task {
+                    do {
+                        let reader = try await SMBZipArchiveReader.open(
+                            urlString: remoteStr,
+                            username: creds.username,
+                            password: creds.password
+                        )
+                        await MainActor.run {
+                            smbZipReader = reader
+                            if reader.pageCount > 0 {
+                                volume.totalPages = reader.pageCount
+                                volume.currentPage = min(volume.currentPage, reader.pageCount)
+                            }
+                            loadVisiblePages()
                         }
-                        loadVisiblePages()
+                    } catch {
+                        await MainActor.run {
+                            remoteStreamError = error.localizedDescription
+                        }
                     }
-                } catch {
-                    await MainActor.run {
-                        remoteStreamError = error.localizedDescription
+                }
+            } else {
+                Task {
+                    do {
+                        StorageManager.shared.ensureDirectoriesExist()
+                        let dest = StorageManager.shared.tempCacheDirectory
+                            .appendingPathComponent("\(volume.id.uuidString).\(fmt.lowercased())")
+                        try await SMBClient().downloadFile(
+                            urlString: remoteStr,
+                            username: creds.username,
+                            password: creds.password,
+                            to: dest
+                        )
+                        await MainActor.run {
+                            volume.localCachePath = dest.path
+                            try? modelContext.save()
+                            openArchiveIfLocal()
+                            loadVisiblePages()
+                        }
+                    } catch {
+                        await MainActor.run {
+                            remoteStreamError = error.localizedDescription
+                        }
                     }
                 }
             }

@@ -26,7 +26,7 @@ struct MangaReaderApp: App {
                 MainTabView()
                     .environment(readerSettings)
                     .onAppear {
-                        SampleLibrarySeeder.seedIfEmpty(context: sharedModelContainer.mainContext)
+                        SampleLibrarySeeder.removeLegacyMockDataIfNeeded(context: sharedModelContainer.mainContext)
                     }
 
                 // 多任务后台防窥模糊遮罩 (SPEC §2.2 & §5.2)
