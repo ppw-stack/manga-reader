@@ -18,8 +18,11 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: MangaReader
-    resources:
-      - path: MangaReader/Resources
+        excludes:
+          - Resources/**
+      - path: MangaReader/Resources/SampleCovers
+        type: folder
+        buildPhase: resources
     info:
       path: MangaReader/Resources/Info.plist
     settings:

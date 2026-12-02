@@ -161,7 +161,7 @@ struct ImmersiveReaderView: View {
                         .padding(.bottom, 10)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else if case .drawer(let tab) = overlayState {
-                        drawerContainer(for: tab, settings: bindableSettings)
+                        drawerContainer(for: tab)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
 
@@ -425,8 +425,9 @@ struct ImmersiveReaderView: View {
 
     // MARK: - 5 个互斥子抽屉（保证至少 60% 以上漫画画面可见）
 
-    private func drawerContainer(for tab: ReaderDockTab, settings: Bindable<ReaderSettings>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private func drawerContainer(for tab: ReaderDockTab) -> some View {
+        @Bindable var bindable = settings
+        return VStack(alignment: .leading, spacing: 14) {
             Capsule()
                 .fill(.white.opacity(0.28))
                 .frame(width: 36, height: 4)
@@ -438,7 +439,7 @@ struct ImmersiveReaderView: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(ThemeTokens.readerTextPrimary)
 
-                Picker("阅读模式", selection: settings.layoutMode) {
+                Picker("阅读模式", selection: $bindable.layoutMode) {
                     ForEach(ReaderLayoutMode.allCases, id: \.self) { mode in
                         Text(mode.title).tag(mode)
                     }
@@ -450,7 +451,7 @@ struct ImmersiveReaderView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(ThemeTokens.readerTextPrimary)
                     Spacer()
-                    Picker("偏移", selection: settings.doublePageCoverOffset) {
+                    Picker("偏移", selection: $bindable.doublePageCoverOffset) {
                         Text("-1").tag(-1)
                         Text("0").tag(0)
                         Text("+1").tag(1)
@@ -460,7 +461,7 @@ struct ImmersiveReaderView: View {
                 }
 
             case .cropBorders:
-                Toggle("自动去除扫描白边", isOn: settings.autoCropBorders)
+                Toggle("自动去除扫描白边", isOn: $bindable.autoCropBorders)
                     .foregroundStyle(ThemeTokens.readerTextPrimary)
                     .tint(ThemeTokens.readerAccentBlue)
 
@@ -475,7 +476,7 @@ struct ImmersiveReaderView: View {
                             .monospacedDigit()
                             .foregroundStyle(ThemeTokens.readerTextPrimary)
                     }
-                    Slider(value: settings.cropTolerance, in: 0.02...0.25)
+                    Slider(value: $bindable.cropTolerance, in: 0.02...0.25)
                         .tint(ThemeTokens.readerAccentBlue)
                 }
 
@@ -485,25 +486,25 @@ struct ImmersiveReaderView: View {
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(ThemeTokens.readerTextPrimary)
                     Spacer()
-                    Toggle("", isOn: settings.aiSuperResEnabled)
+                    Toggle("", isOn: $bindable.aiSuperResEnabled)
                         .labelsHidden()
                         .tint(ThemeTokens.readerAccentAI)
                 }
 
-                Picker("增强强度", selection: settings.aiStrength) {
+                Picker("增强强度", selection: $bindable.aiStrength) {
                     ForEach(AISuperResStrength.allCases, id: \.self) { level in
                         Text(level.title).tag(level)
                     }
                 }
                 .pickerStyle(.segmented)
 
-                Toggle("保留漫画网点（仅增强不放大）", isOn: settings.preserveScreentone)
+                Toggle("保留漫画网点（仅增强不放大）", isOn: $bindable.preserveScreentone)
                     .font(.system(size: 13))
                     .foregroundStyle(ThemeTokens.readerTextPrimary)
                     .tint(ThemeTokens.readerAccentAI)
 
             case .autoScroll:
-                Toggle("开启自动滚动", isOn: settings.autoScrollActive)
+                Toggle("开启自动滚动", isOn: $bindable.autoScrollActive)
                     .foregroundStyle(ThemeTokens.readerTextPrimary)
                     .tint(ThemeTokens.readerAccentBlue)
 
@@ -518,7 +519,7 @@ struct ImmersiveReaderView: View {
                             .monospacedDigit()
                             .foregroundStyle(ThemeTokens.readerTextPrimary)
                     }
-                    Slider(value: settings.autoScrollSpeed, in: 0.3...3.0)
+                    Slider(value: $bindable.autoScrollSpeed, in: 0.3...3.0)
                         .tint(ThemeTokens.readerAccentBlue)
                 }
 
@@ -527,7 +528,7 @@ struct ImmersiveReaderView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(ThemeTokens.readerTextSecondary)
                     Spacer()
-                    Picker("定时", selection: settings.sleepTimerMinutes) {
+                    Picker("定时", selection: $bindable.sleepTimerMinutes) {
                         Text("关闭").tag(0)
                         Text("15m").tag(15)
                         Text("30m").tag(30)
@@ -543,7 +544,7 @@ struct ImmersiveReaderView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(ThemeTokens.readerTextPrimary)
                     Spacer()
-                    Picker("背景", selection: settings.canvasTheme) {
+                    Picker("背景", selection: $bindable.canvasTheme) {
                         ForEach(ReaderCanvasTheme.allCases, id: \.self) { t in
                             Text(t.title).tag(t)
                         }
@@ -552,12 +553,12 @@ struct ImmersiveReaderView: View {
                     .frame(width: 220)
                 }
 
-                Toggle("阅读时保持屏幕常亮", isOn: settings.keepScreenAwake)
+                Toggle("阅读时保持屏幕常亮", isOn: $bindable.keepScreenAwake)
                     .font(.system(size: 13))
                     .foregroundStyle(ThemeTokens.readerTextPrimary)
                     .tint(ThemeTokens.readerAccentBlue)
 
-                Toggle("锁定当前屏幕方向", isOn: settings.orientationLocked)
+                Toggle("锁定当前屏幕方向", isOn: $bindable.orientationLocked)
                     .font(.system(size: 13))
                     .foregroundStyle(ThemeTokens.readerTextPrimary)
                     .tint(ThemeTokens.readerAccentBlue)

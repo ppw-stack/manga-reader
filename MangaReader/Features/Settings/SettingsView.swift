@@ -35,7 +35,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Toggle(isOn: bindableSettings.twoLineTitlesOnBookshelf) {
+                Toggle(isOn: $bindableSettings.twoLineTitlesOnBookshelf) {
                     Label("书架显示双行完整长书名", systemImage: "text.alignleft")
                 }
 
@@ -64,16 +64,16 @@ struct SettingsView: View {
 
             // 3. 同步与隐私安全
             Section("同步与隐私安全") {
-                Toggle(isOn: bindableSettings.icloudSyncEnabled) {
+                Toggle(isOn: $bindableSettings.icloudSyncEnabled) {
                     Label("iCloud 跨设备进度同步", systemImage: "icloud")
                 }
-                Toggle(isOn: bindableSettings.faceIDVaultEnabled) {
+                Toggle(isOn: $bindableSettings.faceIDVaultEnabled) {
                     Label("生物识别与私密书架 (Face ID)", systemImage: "faceid")
                 }
-                Toggle(isOn: bindableSettings.incognitoMode) {
+                Toggle(isOn: $bindableSettings.incognitoMode) {
                     Label("无痕阅读模式", systemImage: "eye.slash")
                 }
-                Toggle(isOn: bindableSettings.backgroundPrivacyBlur) {
+                Toggle(isOn: $bindableSettings.backgroundPrivacyBlur) {
                     Label("多任务后台模糊与防窥", systemImage: "lock.shield")
                 }
             }
@@ -262,7 +262,7 @@ struct TapZoneSettingsView: View {
 
         Form {
             Section("热区预设（3×3 九宫格）") {
-                Picker("翻页热区", selection: bindableSettings.tapZonePreset) {
+                Picker("翻页热区", selection: $bindableSettings.tapZonePreset) {
                     ForEach(TapZonePreset.allCases, id: \.self) { preset in
                         Text(preset.title).tag(preset)
                     }
