@@ -1,0 +1,196 @@
+import Foundation
+import SwiftData
+
+/// 100% 原创无版权演示数据播种器（严格遵守 App Store Guideline 5.2，SPEC §8.2）
+public enum SampleLibrarySeeder {
+    @MainActor
+    public static func seedIfEmpty(context: ModelContext) {
+        let existingSeriesCount = (try? context.fetchCount(FetchDescriptor<ComicSeries>())) ?? 0
+        if existingSeriesCount == 0 {
+            seedSeries(into: context)
+        }
+        let existingSourceCount = (try? context.fetchCount(FetchDescriptor<RemoteSource>())) ?? 0
+        if existingSourceCount == 0 {
+            seedRemoteSources(into: context)
+        }
+        try? context.save()
+    }
+
+    @MainActor
+    private static func seedSeries(into context: ModelContext) {
+        let now = Date()
+
+        let starDome = ComicSeries(
+            title: "星穹回响：行星环观测日志",
+            author: "林野航",
+            summary: "在近地轨道环状空间站建成百年后，年轻的深空巡检员在废弃扇区拾获一段来自外环的异常脉冲信号。随着第四卷《苍穹之翼》展开，空间站隐藏的引力异常逐渐浮出水面。",
+            tags: ["科幻", "硬核太空", "冒险", "单行本"],
+            coverCachePath: "bundle://01-echoes-of-celestial-dome.png",
+            sourceType: .smb,
+            sourceName: "家庭 NAS · 流式直读",
+            defaultDirection: .rtl,
+            lastReadAt: now.addingTimeInterval(-300),
+            collectionName: "科幻收藏",
+            isOngoing: true
+        )
+        starDome.volumes = [
+            ComicVolume(title: "第 1 卷 · 轨道起点", volumeNumber: 1, fileFormat: "CBZ", fileSizeBytes: 142_000_000, remotePath: "/Comics/星穹回响/Vol.01.cbz", localCachePath: "/cache/star_v1.cbz", totalPages: 184, currentPage: 184, isRead: true, series: starDome),
+            ComicVolume(title: "第 2 卷 · 静默扇区", volumeNumber: 2, fileFormat: "CBZ", fileSizeBytes: 151_000_000, remotePath: "/Comics/星穹回响/Vol.02.cbz", localCachePath: "/cache/star_v2.cbz", totalPages: 192, currentPage: 192, isRead: true, series: starDome),
+            ComicVolume(title: "第 3 卷 · 碎环信号", volumeNumber: 3, fileFormat: "CBZ", fileSizeBytes: 148_000_000, remotePath: "/Comics/星穹回响/Vol.03.cbz", totalPages: 180, currentPage: 180, isRead: true, series: starDome),
+            ComicVolume(title: "第 4 卷 · 苍穹之翼", volumeNumber: 4, fileFormat: "CBZ", fileSizeBytes: 158_000_000, remotePath: "/Comics/星穹回响/Vol.04.cbz", localCachePath: "/cache/star_v4.cbz", totalPages: 186, currentPage: 126, isRead: false, series: starDome),
+            ComicVolume(title: "第 5 卷 · 远日点回声", volumeNumber: 5, fileFormat: "CBR", fileSizeBytes: 164_000_000, remotePath: "/Comics/星穹回响/Vol.05.cbr", totalPages: 196, currentPage: 1, isRead: false, series: starDome)
+        ]
+
+        let neon = ComicSeries(
+            title: "义体霓虹缉凶：雨夜九号街区档案",
+            author: "白川瞬",
+            summary: "连绵酸雨笼罩的新港九号街区，义体维修师与警署调查员联手追查一桩记忆芯片篡改案。",
+            tags: ["赛博朋克", "悬疑", "侦探"],
+            coverCachePath: "bundle://02-cybernetic-neon-manhunt.png",
+            sourceType: .local,
+            sourceName: "本地导入",
+            defaultDirection: .rtl,
+            lastReadAt: now.addingTimeInterval(-7200),
+            collectionName: "科幻收藏",
+            isOngoing: true
+        )
+        neon.volumes = [
+            ComicVolume(title: "第 1 卷 · 雨夜九号街", volumeNumber: 1, fileFormat: "CBZ", fileSizeBytes: 128_000_000, localCachePath: "/local/neon_v1.cbz", totalPages: 168, currentPage: 84, isRead: false, series: neon)
+        ]
+
+        let abyss = ComicSeries(
+            title: "深渊锻造师",
+            author: "赤铁工坊",
+            summary: "深入古代遗迹地底熔炉的少年铁匠，以星尘矿石重铸失落光刃的奇幻旅程。",
+            tags: ["奇幻", "冒险", "热血"],
+            coverCachePath: "bundle://03-abyss-blacksmith.png",
+            sourceType: .opds,
+            sourceName: "Komga 书库 · OPDS-PSE",
+            defaultDirection: .rtl,
+            lastReadAt: now.addingTimeInterval(-86400),
+            isOngoing: true
+        )
+        abyss.volumes = [
+            ComicVolume(title: "第 1 卷 · 遗迹熔炉", volumeNumber: 1, fileFormat: "CBZ", fileSizeBytes: 136_000_000, remotePath: "/opds/abyss/1", totalPages: 176, currentPage: 44, isRead: false, series: abyss)
+        ]
+
+        let train = ComicSeries(
+            title: "风栖列车时刻表",
+            author: "青木微风",
+            summary: "行驶在翡翠云海之上的蒸汽列车，记录着沿途十二座空中车站的温暖日常。",
+            tags: ["治愈", "日常", "蒸汽奇幻"],
+            coverCachePath: "bundle://04-windhaven-train-schedule.png",
+            sourceType: .local,
+            sourceName: "本地导入",
+            defaultDirection: .rtl,
+            lastReadAt: now.addingTimeInterval(-172800),
+            isOngoing: false
+        )
+        train.volumes = [
+            ComicVolume(title: "全 1 卷 · 云海终点站", volumeNumber: 1, fileFormat: "PDF", fileSizeBytes: 98_000_000, localCachePath: "/local/windhaven.pdf", totalPages: 140, currentPage: 140, isRead: true, series: train)
+        ]
+
+        let leap = ComicSeries(
+            title: "破风之跃",
+            author: "南风晴",
+            summary: "海滨高中排球与田径部少年的夏日逆风起跳物语。",
+            tags: ["运动", "青春", "校园"],
+            coverCachePath: "bundle://05-breakwind-leap.png",
+            sourceType: .smb,
+            sourceName: "家庭 NAS · 流式直读",
+            defaultDirection: .rtl,
+            isOngoing: true
+        )
+        leap.volumes = [
+            ComicVolume(title: "第 1 卷 · 逆风起跳", volumeNumber: 1, fileFormat: "CBZ", fileSizeBytes: 112_000_000, remotePath: "/Comics/破风之跃/Vol.01.cbz", totalPages: 160, currentPage: 22, isRead: false, series: leap)
+        ]
+
+        let gastro = ComicSeries(
+            title: "魔药魔物赏味志",
+            author: "炉火亭",
+            summary: "边境酒馆主厨与植物学者共同编纂的异界食材烹饪图鉴。",
+            tags: ["美食", "奇幻", "轻松"],
+            coverCachePath: "bundle://06-monster-gastronomy-journal.png",
+            sourceType: .local,
+            sourceName: "本地导入",
+            defaultDirection: .webtoon,
+            isOngoing: true
+        )
+        gastro.volumes = [
+            ComicVolume(title: "第 1 话 · 秘境炭烤菜单", volumeNumber: 1, fileFormat: "CBZ", fileSizeBytes: 86_000_000, localCachePath: "/local/gastro_v1.cbz", totalPages: 92, currentPage: 1, isRead: false, series: gastro)
+        ]
+
+        for series in [starDome, neon, abyss, train, leap, gastro] {
+            context.insert(series)
+        }
+    }
+
+    @MainActor
+    private static func seedRemoteSources(into context: ModelContext) {
+        let sources: [RemoteSource] = [
+            RemoteSource(
+                name: "家庭 NAS (SMB)",
+                protocolType: .smb,
+                hostURL: "smb://192.168.1.10/Comics",
+                username: "manga_reader",
+                rootFolderPath: "/Comics",
+                lastSyncedAt: Date(),
+                isOnline: true,
+                latencyMs: 12,
+                capabilities: ["SMB 3.0", "流式直读"]
+            ),
+            RemoteSource(
+                name: "Komga 书库 (OPDS-PSE)",
+                protocolType: .opds,
+                hostURL: "https://komga.local:25600/opds/v1.2/catalog",
+                username: "reader",
+                rootFolderPath: "/opds/v1.2",
+                lastSyncedAt: Date(),
+                isOnline: true,
+                latencyMs: 24,
+                capabilities: ["双向进度同步", "流式直读"]
+            ),
+            RemoteSource(
+                name: "WebDAV 服务器",
+                protocolType: .webdav,
+                hostURL: "https://dav.nas.local/manga",
+                username: "reader",
+                rootFolderPath: "/manga",
+                lastSyncedAt: Date(),
+                isOnline: true,
+                latencyMs: 38,
+                capabilities: ["HTTP Range", "流式直读"]
+            ),
+            RemoteSource(
+                name: "iCloud Drive",
+                protocolType: .icloud,
+                hostURL: "icloud://MangaReader/Library",
+                rootFolderPath: "/MangaReader",
+                lastSyncedAt: Date(),
+                isOnline: true,
+                capabilities: ["按需下载", "系统托管"]
+            ),
+            RemoteSource(
+                name: "阿里云盘",
+                protocolType: .aliyun,
+                hostURL: "openapi://alipan/Comics",
+                rootFolderPath: "/漫画收藏",
+                lastSyncedAt: Date(),
+                isOnline: true,
+                capabilities: ["免下载直读 CBZ"]
+            ),
+            RemoteSource(
+                name: "百度网盘",
+                protocolType: .baidu,
+                hostURL: "openapi://baidupan/Comics",
+                rootFolderPath: "/我的漫画",
+                lastSyncedAt: Date(),
+                isOnline: true,
+                capabilities: ["免下载直读 CBZ"]
+            )
+        ]
+        for source in sources {
+            context.insert(source)
+        }
+    }
+}

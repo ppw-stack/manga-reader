@@ -1,0 +1,469 @@
+import SwiftUI
+import SwiftData
+import UniformTypeIdentifiers
+
+enum BookshelfFilter: String, CaseIterable, Identifiable {
+    case all = "全部"
+    case reading = "阅读中"
+    case collections = "合集"
+    case local = "本地"
+    case nasStreaming = "NAS 流式"
+
+    var id: String { rawValue }
+}
+
+/// 01 书架主页（浅色极简风，支持网格/列表切换、筛选、继续阅读、导入与空状态）
+struct BookshelfView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(ReaderSettings.self) private var readerSettings
+
+    @Query(sort: \ComicSeries.lastReadAt, order: .reverse)
+    private var allSeries: [ComicSeries]
+
+    let onOpenVolume: (ComicVolume) -> Void
+    let onSwitchToRemoteLibrary: () -> Void
+
+    @State private var selectedFilter: BookshelfFilter = .all
+    @State private var isGridView = true
+    @State private var isSearchActive = false
+    @State private var searchText = ""
+    @State private var showingPrivateVault = false
+    @State private var showImportDialog = false
+    @State private var showFileImporter = false
+    @State private var pendingCBRURL: URL?
+    @State private var importErrorMessage: String?
+
+    private var visibleSeries: [ComicSeries] {
+        allSeries.filter { series in
+            if series.isPrivateVault != showingPrivateVault { return false }
+            if !searchText.isEmpty {
+                let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !series.title.localizedCaseInsensitiveContains(q)
+                    && !series.author.localizedCaseInsensitiveContains(q) {
+                    return false
+                }
+            }
+            switch selectedFilter {
+            case .all:
+                return true
+            case .reading:
+                return series.volumes.contains { $0.currentPage > 1 && !$0.isRead }
+            case .collections:
+                return series.collectionName != nil
+            case .local:
+                return series.sourceType == .local
+            case .nasStreaming:
+                return series.sourceType != .local
+            }
+        }
+    }
+
+    private var totalVolumesCount: Int {
+        visibleSeries.reduce(0) { $0 + $1.volumes.count }
+    }
+
+    private var continueReadingPair: (ComicSeries, ComicVolume)? {
+        for series in visibleSeries {
+            if let vol = series.activeVolume, vol.currentPage > 1 || series.lastReadAt != nil {
+                return (series, vol)
+            }
+        }
+        return nil
+    }
+
+    private var gridColumns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 5 : 3
+        let spacing = horizontalSizeClass == .regular ? ThemeTokens.gridGutterPad : ThemeTokens.gridGutterPhone
+        return Array(repeating: GridItem(.flexible(), spacing: spacing), count: count)
+    }
+
+    var body: some View {
+        ZStack {
+            ThemeTokens.canvasBase.ignoresSafeArea()
+
+            if visibleSeries.isEmpty && searchText.isEmpty && selectedFilter == .all {
+                emptyStateView
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        headerStatsRow
+                        filterPillsBar
+
+                        if let (series, volume) = continueReadingPair, selectedFilter == .all, searchText.isEmpty {
+                            continueReadingCard(series: series, volume: volume)
+                        }
+
+                        if isGridView {
+                            bookshelfGrid
+                        } else {
+                            bookshelfList
+                        }
+                    }
+                    .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
+                    .padding(.bottom, 24)
+                }
+            }
+        }
+        .navigationTitle(showingPrivateVault ? "私密书架" : "书架")
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    withAnimation { isSearchActive.toggle() }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                }
+
+                Button {
+                    withAnimation { showingPrivateVault.toggle() }
+                } label: {
+                    Image(systemName: showingPrivateVault ? "lock.open.fill" : "lock.fill")
+                        .foregroundStyle(showingPrivateVault ? ThemeTokens.accentPrimary : ThemeTokens.textPrimary)
+                }
+
+                Button {
+                    withAnimation(.snappy) { isGridView.toggle() }
+                } label: {
+                    Image(systemName: isGridView ? "list.bullet" : "square.grid.2x2")
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                }
+
+                Button {
+                    showImportDialog = true
+                } label: {
+                    Label("导入", systemImage: "plus")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(ThemeTokens.accentPrimary, in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+        }
+        .searchable(text: $searchText, isPresented: $isSearchActive, prompt: "搜索书名或作者")
+        .confirmationDialog("导入漫画", isPresented: $showImportDialog, titleVisibility: .visible) {
+            Button("从「文件」App 导入 (CBZ / CBR / ZIP / PDF)") {
+                showFileImporter = true
+            }
+            Button("前往远程书库 / Wi-Fi 传书") {
+                onSwitchToRemoteLibrary()
+            }
+            Button("取消", role: .cancel) {}
+        }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.zip, .pdf, .archive, .data],
+            allowsMultipleSelection: false
+        ) { result in
+            handleFileImport(result)
+        }
+        .alert("检测到 RAR / CBR 压缩包", isPresented: Binding(
+            get: { pendingCBRURL != nil },
+            set: { if !$0 { pendingCBRURL = nil } }
+        )) {
+            Button("无损重打包为 CBZ（打开更快）") {
+                if let url = pendingCBRURL {
+                    performImport(url: url)
+                }
+                pendingCBRURL = nil
+            }
+            Button("保留原格式导入") {
+                if let url = pendingCBRURL {
+                    performImport(url: url)
+                }
+                pendingCBRURL = nil
+            }
+            Button("取消", role: .cancel) {
+                pendingCBRURL = nil
+            }
+        } message: {
+            Text("CBR 不支持随机跳页，转换为 CBZ 可获得更快的流式翻页体验。")
+        }
+        .alert("导入失败", isPresented: Binding(
+            get: { importErrorMessage != nil },
+            set: { if !$0 { importErrorMessage = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(importErrorMessage ?? "")
+        }
+    }
+
+    private var headerStatsRow: some View {
+        Text("\(visibleSeries.count) 部作品 · \(totalVolumesCount) 本")
+            .font(.system(size: 13, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(ThemeTokens.textSecondary)
+    }
+
+    private var filterPillsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(BookshelfFilter.allCases) { filter in
+                    let isSelected = selectedFilter == filter
+                    Button {
+                        withAnimation(.snappy) { selectedFilter = filter }
+                    } label: {
+                        Text(filter.rawValue)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? .white : ThemeTokens.textPrimary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(
+                                isSelected ? ThemeTokens.accentPrimary : ThemeTokens.surfaceCard,
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    isSelected ? Color.clear : ThemeTokens.borderSubtle,
+                                    lineWidth: 1
+                                )
+                            )
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func continueReadingCard(series: ComicSeries, volume: ComicVolume) -> some View {
+        Button {
+            onOpenVolume(volume)
+        } label: {
+            HStack(spacing: 14) {
+                ComicCoverView(
+                    coverPath: series.coverCachePath,
+                    title: series.title,
+                    cornerRadius: 8
+                )
+                .frame(width: 56)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        PillBadge(text: "继续阅读")
+                        Text(series.sourceName)
+                            .font(.system(size: 11))
+                            .foregroundStyle(ThemeTokens.textMuted)
+                            .lineLimit(1)
+                    }
+
+                    Text(series.title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    Text("P.\(volume.currentPage) / \(volume.totalPages) · \(series.defaultDirection.displayName) · \(volume.progressPercent)%")
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                        .lineLimit(1)
+
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(ThemeTokens.borderSubtle)
+                            Capsule()
+                                .fill(ThemeTokens.accentPrimary)
+                                .frame(width: geo.size.width * volume.progressRatio)
+                        }
+                    }
+                    .frame(height: 4)
+                }
+
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(ThemeTokens.accentPrimary)
+            }
+            .padding(14)
+            .lightSurfaceCard(cornerRadius: 16)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var bookshelfGrid: some View {
+        let spacing = horizontalSizeClass == .regular ? ThemeTokens.gridGutterPad : ThemeTokens.gridGutterPhone
+        return LazyVGrid(columns: gridColumns, spacing: 18) {
+            ForEach(visibleSeries) { series in
+                NavigationLink {
+                    ComicDetailView(series: series, onOpenVolume: onOpenVolume)
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ComicCoverView(
+                            coverPath: series.coverCachePath,
+                            title: series.title,
+                            cornerRadius: ThemeTokens.coverRadius,
+                            formatBadge: series.sourceType == .local ? series.primaryFormat : series.sourceType.badgeText,
+                            progress: series.overallProgressRatio
+                        )
+
+                        Text(series.title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(ThemeTokens.textPrimary)
+                            .lineLimit(readerSettings.twoLineTitlesOnBookshelf ? 2 : 1)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if let vol = series.activeVolume {
+                            Text("第 \(Int(vol.volumeNumber)) 卷 · \(vol.progressPercent)%")
+                                .font(.system(size: 11, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(ThemeTokens.textSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var bookshelfList: some View {
+        LazyVStack(spacing: 10) {
+            ForEach(visibleSeries) { series in
+                NavigationLink {
+                    ComicDetailView(series: series, onOpenVolume: onOpenVolume)
+                } label: {
+                    HStack(spacing: 12) {
+                        ComicCoverView(
+                            coverPath: series.coverCachePath,
+                            title: series.title,
+                            cornerRadius: ThemeTokens.listThumbRadius
+                        )
+                        .frame(width: 52)
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(series.title)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(ThemeTokens.textPrimary)
+                                .lineLimit(3)
+                                .multilineTextAlignment(.leading)
+
+                            HStack(spacing: 6) {
+                                PillBadge(text: series.primaryFormat)
+                                PillBadge(
+                                    text: series.sourceType.badgeText,
+                                    foreground: ThemeTokens.textSecondary,
+                                    background: ThemeTokens.canvasBase
+                                )
+                                Text("\(series.volumes.count) 卷")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(ThemeTokens.textSecondary)
+                            }
+
+                            if let vol = series.activeVolume {
+                                HStack(spacing: 8) {
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(ThemeTokens.borderSubtle)
+                                            Capsule()
+                                                .fill(ThemeTokens.accentPrimary)
+                                                .frame(width: geo.size.width * vol.progressRatio)
+                                        }
+                                    }
+                                    .frame(height: 3)
+
+                                    Text("\(vol.progressPercent)%")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(ThemeTokens.textSecondary)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                            }
+                        }
+
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(ThemeTokens.textMuted)
+                    }
+                    .padding(12)
+                    .lightSurfaceCard()
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var emptyStateView: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "books.vertical.fill")
+                .font(.system(size: 46))
+                .foregroundStyle(ThemeTokens.accentPrimary)
+                .padding(18)
+                .background(ThemeTokens.accentPrimary.opacity(0.12), in: Circle())
+
+            VStack(spacing: 6) {
+                Text("书架空空如也")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(ThemeTokens.textPrimary)
+                Text("支持 CBZ / CBR / ZIP / PDF 本地导入，或直连家庭 NAS 与网盘流式阅读。")
+                    .font(.system(size: 14))
+                    .foregroundStyle(ThemeTokens.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+            }
+
+            VStack(spacing: 10) {
+                Button {
+                    showFileImporter = true
+                } label: {
+                    Label("从「文件」导入", systemImage: "folder.badge.plus")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(ThemeTokens.accentPrimary, in: Capsule())
+                }
+
+                Button {
+                    onSwitchToRemoteLibrary()
+                } label: {
+                    Label("连接 NAS / 网盘", systemImage: "server.rack")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(ThemeTokens.accentPrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(ThemeTokens.accentPrimary.opacity(0.1), in: Capsule())
+                }
+            }
+        }
+        .padding(24)
+        .lightSurfaceCard(cornerRadius: 20)
+        .padding(.horizontal, 24)
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let inspection = try ComicImporter.inspect(url: url)
+                if inspection.requiresCBRRepackagePrompt && readerSettings.cbrImportPreference == .askEveryTime {
+                    pendingCBRURL = url
+                } else {
+                    performImport(url: url)
+                }
+            } catch {
+                importErrorMessage = error.localizedDescription
+            }
+        case .failure(let error):
+            importErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func performImport(url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        do {
+            try ComicImporter.importLocalArchive(from: url, into: modelContext)
+        } catch {
+            importErrorMessage = error.localizedDescription
+        }
+    }
+}

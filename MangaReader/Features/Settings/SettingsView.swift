@@ -1,0 +1,295 @@
+import SwiftUI
+
+/// 08 设置与存储管理（空间占比条、一键清缓存、热区/手柄二级页、同步与隐私、页脚文案）
+struct SettingsView: View {
+    @Environment(ReaderSettings.self) private var settings
+
+    @State private var breakdown = StorageManager.shared.calculateBreakdown()
+    @State private var isCleaningCache = false
+    @State private var cleanupBannerText: String?
+
+    var body: some View {
+        @Bindable var bindableSettings = settings
+
+        List {
+            // 1. 置顶存储空间与缓存卡片
+            Section {
+                storageBreakdownCard
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+            } header: {
+                Text("存储空间与缓存")
+            }
+
+            // 2. 阅读与书架偏好
+            Section("阅读与书架偏好") {
+                NavigationLink {
+                    TapZoneSettingsView()
+                } label: {
+                    HStack {
+                        Label("默认翻页与热区", systemImage: "hand.tap")
+                        Spacer()
+                        Text(settings.tapZonePreset.title)
+                            .font(.subheadline)
+                            .foregroundStyle(ThemeTokens.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Toggle(isOn: bindableSettings.twoLineTitlesOnBookshelf) {
+                    Label("书架显示双行完整长书名", systemImage: "text.alignleft")
+                }
+
+                NavigationLink {
+                    GamepadMappingSettingsView()
+                } label: {
+                    Label("蓝牙手柄与键盘映射", systemImage: "gamecontroller")
+                }
+
+                HStack {
+                    Label("端侧 AI 超分引擎", systemImage: "sparkles")
+                    Spacer()
+                    PillBadge(
+                        text: "NEURAL",
+                        foreground: ThemeTokens.readerAccentAI,
+                        background: ThemeTokens.readerAccentAI.opacity(0.12)
+                    )
+                    Text("18 MB")
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+
+            // 3. 同步与隐私安全
+            Section("同步与隐私安全") {
+                Toggle(isOn: bindableSettings.icloudSyncEnabled) {
+                    Label("iCloud 跨设备进度同步", systemImage: "icloud")
+                }
+                Toggle(isOn: bindableSettings.faceIDVaultEnabled) {
+                    Label("生物识别与私密书架 (Face ID)", systemImage: "faceid")
+                }
+                Toggle(isOn: bindableSettings.incognitoMode) {
+                    Label("无痕阅读模式", systemImage: "eye.slash")
+                }
+                Toggle(isOn: bindableSettings.backgroundPrivacyBlur) {
+                    Label("多任务后台模糊与防窥", systemImage: "lock.shield")
+                }
+            }
+
+            // 4. 外观与关于
+            Section("外观与关于") {
+                HStack {
+                    Label("已就绪存储引擎", systemImage: "externaldrive.connected.to.line.below")
+                    Spacer()
+                    HStack(spacing: 4) {
+                        PillBadge(text: "SMB 3.0")
+                        PillBadge(text: "WebDAV")
+                        PillBadge(text: "OPDS")
+                    }
+                }
+
+                VStack(spacing: 4) {
+                    Text("纯粹离线 · 零追踪 · 零广告 · 免费纯净")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                    Text("专为漫画收藏者打造的画质优先本地与私有云阅读器")
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .listRowBackground(Color.clear)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(ThemeTokens.canvasBase.ignoresSafeArea())
+        .navigationTitle("设置")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                PillBadge(
+                    text: "状态正常",
+                    foreground: ThemeTokens.statusSuccess,
+                    background: ThemeTokens.statusSuccess.opacity(0.14),
+                    icon: "checkmark.circle.fill"
+                )
+            }
+        }
+        .onAppear {
+            breakdown = StorageManager.shared.calculateBreakdown()
+        }
+    }
+
+    private var storageBreakdownCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("已用空间")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(ThemeTokens.textSecondary)
+                Spacer()
+                Text(StorageBreakdown.format(breakdown.totalBytes))
+                    .font(.system(size: 18, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(ThemeTokens.textPrimary)
+            }
+
+            // 3 段式比例条：本地漫画蓝 / 临时解压缓存橙 / 封面缩略图灰
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    if breakdown.totalBytes == 0 {
+                        Capsule().fill(ThemeTokens.borderSubtle)
+                    } else {
+                        Rectangle()
+                            .fill(ThemeTokens.accentPrimary)
+                            .frame(width: max(4, geo.size.width * breakdown.localRatio))
+                        Rectangle()
+                            .fill(ThemeTokens.statusWarning)
+                            .frame(width: max(4, geo.size.width * breakdown.tempCacheRatio))
+                        Rectangle()
+                            .fill(ThemeTokens.textMuted)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 10)
+
+            HStack(spacing: 12) {
+                legendDot(color: ThemeTokens.accentPrimary, label: "本地漫画 \(StorageBreakdown.format(breakdown.localComicsBytes))")
+                legendDot(color: ThemeTokens.statusWarning, label: "临时缓存 \(StorageBreakdown.format(breakdown.tempCacheBytes))")
+                legendDot(color: ThemeTokens.textMuted, label: "缩略图 \(StorageBreakdown.format(breakdown.thumbnailsBytes))")
+            }
+            .font(.system(size: 11))
+            .monospacedDigit()
+            .foregroundStyle(ThemeTokens.textSecondary)
+
+            Button {
+                clearCache()
+            } label: {
+                HStack {
+                    if isCleaningCache {
+                        ProgressView().tint(.white)
+                    }
+                    Text("一键清理临时缓存 (\(StorageBreakdown.format(breakdown.tempCacheBytes)))")
+                        .font(.system(size: 14, weight: .semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .background(ThemeTokens.accentPrimary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(isCleaningCache)
+
+            if let cleanupBannerText {
+                Text(cleanupBannerText)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(ThemeTokens.statusSuccess)
+            }
+
+            NavigationLink {
+                LocalOfflineDirectoryView()
+            } label: {
+                HStack {
+                    Text("本地离线目录管理")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(ThemeTokens.textMuted)
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    private func legendDot(color: Color, label: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(label).lineLimit(1)
+        }
+    }
+
+    private func clearCache() {
+        isCleaningCache = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let freed = (try? StorageManager.shared.clearTemporaryCache()) ?? 0
+            breakdown = StorageManager.shared.calculateBreakdown()
+            cleanupBannerText = "已释放临时缓存 \(StorageBreakdown.format(freed))"
+            isCleaningCache = false
+        }
+    }
+}
+
+struct LocalOfflineDirectoryView: View {
+    @State private var files = StorageManager.shared.listLocalComicFiles()
+
+    var body: some View {
+        List {
+            if files.isEmpty {
+                Text("本地离线目录暂无导入的归档文件。")
+                    .foregroundStyle(ThemeTokens.textSecondary)
+            } else {
+                ForEach(files, id: \.self) { url in
+                    HStack {
+                        Image(systemName: "doc.zipper")
+                            .foregroundStyle(ThemeTokens.accentPrimary)
+                        Text(url.lastPathComponent)
+                            .lineLimit(2)
+                    }
+                }
+            }
+        }
+        .navigationTitle("本地离线目录管理")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            files = StorageManager.shared.listLocalComicFiles()
+        }
+    }
+}
+
+struct TapZoneSettingsView: View {
+    @Environment(ReaderSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var bindableSettings = settings
+
+        Form {
+            Section("热区预设（3×3 九宫格）") {
+                Picker("翻页热区", selection: bindableSettings.tapZonePreset) {
+                    ForEach(TapZonePreset.allCases, id: \.self) { preset in
+                        Text(preset.title).tag(preset)
+                    }
+                }
+                .pickerStyle(.inline)
+            }
+            Section("合规提示") {
+                Text("严格遵循 App Store Guideline 2.5.9，不劫持系统音量键翻页。")
+                    .font(.footnote)
+                    .foregroundStyle(ThemeTokens.textSecondary)
+            }
+        }
+        .navigationTitle("默认翻页与热区")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct GamepadMappingSettingsView: View {
+    var body: some View {
+        Form {
+            Section("外设翻页映射") {
+                LabeledContent("下一页", value: "方向键左 / R1 / 空格")
+                LabeledContent("上一页", value: "方向键右 / L1 / Shift+空格")
+                LabeledContent("呼出/隐藏 HUD", value: "B 键 / Tab")
+            }
+        }
+        .navigationTitle("蓝牙手柄与键盘映射")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

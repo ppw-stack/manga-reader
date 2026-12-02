@@ -1,0 +1,54 @@
+import SwiftUI
+import SwiftData
+
+@main
+struct MangaReaderApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var readerSettings = ReaderSettings()
+
+    var sharedModelContainer: ModelContainer = {
+        let schema = Schema([
+            ComicSeries.self,
+            ComicVolume.self,
+            RemoteSource.self
+        ])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+        do {
+            return try ModelContainer(for: schema, configurations: [config])
+        } catch {
+            fatalError("无法初始化 SwiftData 容器: \(error)")
+        }
+    }()
+
+    var body: some Scene {
+        WindowGroup {
+            ZStack {
+                MainTabView()
+                    .environment(readerSettings)
+                    .onAppear {
+                        SampleLibrarySeeder.seedIfEmpty(context: sharedModelContainer.mainContext)
+                    }
+
+                // 多任务后台防窥模糊遮罩 (SPEC §2.2 & §5.2)
+                if readerSettings.backgroundPrivacyBlur && scenePhase != .active {
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .ignoresSafeArea()
+                        .overlay {
+                            VStack(spacing: 12) {
+                                Image(systemName: "lock.shield.fill")
+                                    .font(.system(size: 40))
+                                    .foregroundStyle(ThemeTokens.accentPrimary)
+                                Text("隐私保护中")
+                                    .font(.headline)
+                                    .foregroundStyle(ThemeTokens.textPrimary)
+                            }
+                        }
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: scenePhase)
+        }
+        .modelContainer(sharedModelContainer)
+    }
+}
