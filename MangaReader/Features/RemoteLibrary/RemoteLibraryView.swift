@@ -4,7 +4,7 @@ import SwiftData
 import UIKit
 #endif
 
-/// 02 远程书库（自托管局域网 / 云盘直连 / 快捷传书 + 添加源表单）
+/// 02 远程书库（自托管局域网 / 云盘直连 / 快捷传书 + 真实测速与添加源表单）
 struct RemoteLibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \RemoteSource.name) private var sources: [RemoteSource]
@@ -14,6 +14,7 @@ struct RemoteLibraryView: View {
     @State private var wifiTransferEnabled = false
     @State private var wifiServer = WiFiTransferServer()
     @State private var activeTransferURL = ""
+    @State private var lastUploadedFile: String?
     @State private var copiedAddress = false
     @State private var showAddSourceSheet = false
     @State private var isRefreshing = false
@@ -45,6 +46,9 @@ struct RemoteLibraryView: View {
                             selfHostedRow(source)
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            sourceContextMenu(source)
+                        }
                     }
                 }
 
@@ -58,6 +62,9 @@ struct RemoteLibraryView: View {
                             cloudDriveRow(source)
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            sourceContextMenu(source)
+                        }
                     }
                 }
 
@@ -73,16 +80,14 @@ struct RemoteLibraryView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
-                    isRefreshing = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        isRefreshing = false
-                    }
+                    refreshAllSources()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .rotationEffect(.degrees(isRefreshing ? 360 : 0))
-                        .animation(isRefreshing ? .linear(duration: 0.5) : .default, value: isRefreshing)
+                        .animation(isRefreshing ? .linear(duration: 0.7).repeatForever(autoreverses: false) : .default, value: isRefreshing)
                         .foregroundStyle(ThemeTokens.textPrimary)
                 }
+                .disabled(isRefreshing)
 
                 Button {
                     showAddSourceSheet = true
@@ -99,6 +104,62 @@ struct RemoteLibraryView: View {
         }
         .sheet(isPresented: $showAddSourceSheet) {
             AddRemoteSourceSheet()
+        }
+    }
+
+    private func refreshAllSources() {
+        isRefreshing = true
+        let snapshot = sources
+        Task {
+            for source in snapshot {
+                let password = KeychainService.shared.loadSecret(forAccount: source.id.uuidString)
+                let result = await RemoteConnectivityTester.test(
+                    protocolType: source.protocolType,
+                    hostURLString: source.hostURL,
+                    username: source.username,
+                    password: password,
+                    timeout: 4.0
+                )
+                await MainActor.run {
+                    source.isOnline = result.isOnline
+                    source.latencyMs = result.latencyMs
+                    source.lastSyncedAt = Date()
+                }
+            }
+            await MainActor.run {
+                try? modelContext.save()
+                isRefreshing = false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sourceContextMenu(_ source: RemoteSource) -> some View {
+        Button {
+            Task {
+                let password = KeychainService.shared.loadSecret(forAccount: source.id.uuidString)
+                let result = await RemoteConnectivityTester.test(
+                    protocolType: source.protocolType,
+                    hostURLString: source.hostURL,
+                    username: source.username,
+                    password: password
+                )
+                await MainActor.run {
+                    source.isOnline = result.isOnline
+                    source.latencyMs = result.latencyMs
+                    try? modelContext.save()
+                }
+            }
+        } label: {
+            Label("测试连通性", systemImage: "antenna.radiowaves.left.and.right")
+        }
+
+        Button(role: .destructive) {
+            KeychainService.shared.deleteSecret(forAccount: source.id.uuidString)
+            modelContext.delete(source)
+            try? modelContext.save()
+        } label: {
+            Label("删除远程源", systemImage: "trash")
         }
     }
 
@@ -135,7 +196,7 @@ struct RemoteLibraryView: View {
                     }
                 }
 
-                Text(source.rootFolderPath ?? source.hostURL)
+                Text(source.hostURL)
                     .font(.system(size: 12))
                     .foregroundStyle(ThemeTokens.textSecondary)
                     .lineLimit(1)
@@ -215,6 +276,7 @@ struct RemoteLibraryView: View {
                     if enabled {
                         wifiServer.onFileUploaded = { url in
                             Task { @MainActor in
+                                lastUploadedFile = url.lastPathComponent
                                 _ = try? ComicImporter.importLocalArchive(from: url, into: modelContext)
                             }
                         }
@@ -262,6 +324,12 @@ struct RemoteLibraryView: View {
                     }
                     .padding(10)
                     .background(ThemeTokens.canvasBase, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                    if let uploaded = lastUploadedFile {
+                        Label("已自动导入：\(uploaded)", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(ThemeTokens.statusSuccess)
+                    }
                 }
             }
             .padding(14)
@@ -270,33 +338,34 @@ struct RemoteLibraryView: View {
     }
 }
 
-/// 添加远程源表单（凭证写入 Keychain，严禁明文存入 SwiftData，SPEC §2.1 & §5.2）
+/// 添加远程源表单（真实连通性测速 + 凭证写入 Keychain，SPEC §2.1 & Sprint 2）
 struct AddRemoteSourceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
     @State private var name = ""
-    @State private var protocolType: SourceProtocol = .smb
+    @State private var protocolType: SourceProtocol = .webdav
     @State private var hostURL = ""
     @State private var username = ""
     @State private var password = ""
-    @State private var rootPath = "/Comics"
-    @State private var testStatus: String?
+    @State private var rootPath = "/"
+    @State private var isTesting = false
+    @State private var testResult: ConnectivityResult?
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("协议与名称") {
                     Picker("协议类型", selection: $protocolType) {
+                        Text("WebDAV (流式直读)").tag(SourceProtocol.webdav)
+                        Text("Komga / OPDS-PSE").tag(SourceProtocol.opds)
                         Text("SMB (NAS)").tag(SourceProtocol.smb)
-                        Text("OPDS / Komga").tag(SourceProtocol.opds)
-                        Text("WebDAV").tag(SourceProtocol.webdav)
                     }
-                    TextField("显示名称（如 家庭 NAS）", text: $name)
+                    TextField("显示名称（如 家庭 NAS WebDAV）", text: $name)
                 }
 
                 Section("服务器地址") {
-                    TextField("smb://192.168.1.10 或 https://...", text: $hostURL)
+                    TextField("https://nas.local:5006/Comics", text: $hostURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     TextField("默认根目录", text: $rootPath)
@@ -310,13 +379,21 @@ struct AddRemoteSourceSheet: View {
                 }
 
                 Section {
-                    Button("测试连通性") {
-                        testStatus = hostURL.isEmpty ? "请先填写服务器地址" : "连接配置格式正常，准备就绪"
+                    Button {
+                        runConnectivityTest()
+                    } label: {
+                        HStack {
+                            Text("测试真实连通性")
+                            Spacer()
+                            if isTesting { ProgressView() }
+                        }
                     }
-                    if let testStatus {
-                        Text(testStatus)
+                    .disabled(isTesting || hostURL.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                    if let testResult {
+                        Text(testResult.statusDescription)
                             .font(.footnote)
-                            .foregroundStyle(ThemeTokens.statusSuccess)
+                            .foregroundStyle(testResult.isOnline ? ThemeTokens.statusSuccess : ThemeTokens.statusWarning)
                     }
                 }
             }
@@ -328,14 +405,22 @@ struct AddRemoteSourceSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
+                        let capabilities: [String] = switch protocolType {
+                        case .webdav: ["HTTP Range", "流式直读"]
+                        case .opds: ["OPDS-PSE", "流式直读"]
+                        case .smb: ["SMB 3.0", "局域网"]
+                        default: ["流式直读"]
+                        }
                         let source = RemoteSource(
                             name: name.isEmpty ? protocolType.displayName : name,
                             protocolType: protocolType,
-                            hostURL: hostURL,
+                            hostURL: hostURL.trimmingCharacters(in: .whitespacesAndNewlines),
                             username: username.isEmpty ? nil : username,
                             rootFolderPath: rootPath,
-                            isOnline: true,
-                            capabilities: ["流式直读"]
+                            lastSyncedAt: Date(),
+                            isOnline: testResult?.isOnline ?? true,
+                            latencyMs: testResult?.latencyMs,
+                            capabilities: capabilities
                         )
                         if !password.isEmpty {
                             try? KeychainService.shared.saveSecret(password, forAccount: source.id.uuidString)
@@ -349,63 +434,90 @@ struct AddRemoteSourceSheet: View {
             }
         }
     }
+
+    private func runConnectivityTest() {
+        isTesting = true
+        testResult = nil
+        let targetURL = hostURL
+        let proto = protocolType
+        let user = username.isEmpty ? nil : username
+        let pass = password.isEmpty ? nil : password
+
+        Task {
+            let result = await RemoteConnectivityTester.test(
+                protocolType: proto,
+                hostURLString: targetURL,
+                username: user,
+                password: pass
+            )
+            await MainActor.run {
+                testResult = result
+                isTesting = false
+            }
+        }
+    }
 }
 
-/// 03 远程目录树浏览器（面包屑路径、区分 CBZ 流式秒开 vs 需下载后解压，SPEC §5.2）
+/// 03 远程目录树浏览器（真实接入 WebDAV PROPFIND / OPDS Atom / HTTP Range 流式直读 / 真实下载队列，Sprint 2）
 struct RemoteDirectoryBrowserView: View {
+    @Environment(\.modelContext) private var modelContext
     let source: RemoteSource
     let onOpenVolume: (ComicVolume) -> Void
 
-    struct RemoteNode: Identifiable {
+    struct BreadcrumbLevel: Identifiable {
         let id = UUID()
-        let name: String
-        let isFolder: Bool
-        let format: String
-        let sizeBytes: Int64
-        let isStreamable: Bool
-        var isCached: Bool
+        let title: String
+        let url: URL
     }
 
-    @State private var breadcrumbs = ["根目录", "Comics", "科幻单行本"]
+    @State private var levels: [BreadcrumbLevel] = []
+    @State private var items: [RemoteDirectoryItem] = []
+    @State private var isLoading = false
+    @State private var errorMessage: String?
     @State private var cachedOnlyFilter = false
-    @State private var downloadingNodeID: UUID?
-    @State private var downloadProgress: Double = 0
-    @State private var nodes: [RemoteNode] = [
-        RemoteNode(name: "星穹回响（合集）", isFolder: true, format: "DIR", sizeBytes: 0, isStreamable: true, isCached: false),
-        RemoteNode(name: "星穹回响 Vol.04 · 苍穹之翼.cbz", isFolder: false, format: "CBZ", sizeBytes: 158_000_000, isStreamable: true, isCached: true),
-        RemoteNode(name: "星穹回响 Vol.05 · 远日点回声.cbr", isFolder: false, format: "CBR", sizeBytes: 164_000_000, isStreamable: false, isCached: false),
-        RemoteNode(name: "风栖列车时刻表 全一卷.pdf", isFolder: false, format: "PDF", sizeBytes: 98_000_000, isStreamable: true, isCached: false)
-    ]
+    @State private var downloadManager = DownloadManager.shared
 
-    private var filteredNodes: [RemoteNode] {
-        cachedOnlyFilter ? nodes.filter { $0.isFolder || $0.isCached } : nodes
+    private var authHeader: String? {
+        guard let user = source.username, !user.isEmpty,
+              let pass = KeychainService.shared.loadSecret(forAccount: source.id.uuidString) else {
+            return nil
+        }
+        return WebDAVClient.makeBasicAuthHeader(username: user, password: pass)
+    }
+
+    private var currentURL: URL? {
+        levels.last?.url ?? URL(string: source.hostURL)
+    }
+
+    private var displayedItems: [RemoteDirectoryItem] {
+        guard cachedOnlyFilter else { return items }
+        return items.filter { $0.isDirectory || localCachedURL(for: $0) != nil }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            // 横向可滚动面包屑 + 缓存本目录
+            // 面包屑导航栏
             HStack(spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(Array(breadcrumbs.enumerated()), id: \.offset) { idx, crumb in
+                        ForEach(Array(levels.enumerated()), id: \.element.id) { idx, level in
                             if idx > 0 {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(ThemeTokens.textMuted)
                             }
-                            Button(crumb) {
-                                breadcrumbs = Array(breadcrumbs.prefix(idx + 1))
+                            Button(level.title) {
+                                levels = Array(levels.prefix(idx + 1))
+                                loadCurrentDirectory()
                             }
-                            .font(.system(size: 13, weight: idx == breadcrumbs.count - 1 ? .semibold : .medium))
-                            .foregroundStyle(idx == breadcrumbs.count - 1 ? ThemeTokens.textPrimary : ThemeTokens.textSecondary)
+                            .font(.system(size: 13, weight: idx == levels.count - 1 ? .semibold : .medium))
+                            .foregroundStyle(idx == levels.count - 1 ? ThemeTokens.textPrimary : ThemeTokens.textSecondary)
                         }
                     }
                 }
 
-                Button("缓存本目录") {
-                    for i in nodes.indices where !nodes[i].isFolder {
-                        nodes[i].isCached = true
-                    }
+                Button("刷新") {
+                    loadCurrentDirectory()
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(ThemeTokens.accentPrimary)
@@ -420,13 +532,46 @@ struct RemoteDirectoryBrowserView: View {
 
             Divider()
 
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(filteredNodes) { node in
-                        nodeRow(node)
-                    }
+            if isLoading && items.isEmpty {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("正在连接 \(source.name)...")
+                        .font(.subheadline)
+                        .foregroundStyle(ThemeTokens.textSecondary)
                 }
-                .padding(ThemeTokens.screenHorizontalPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let errorMessage, items.isEmpty {
+                VStack(spacing: 14) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.system(size: 36))
+                        .foregroundStyle(ThemeTokens.statusWarning)
+                    Text("无法加载远程目录")
+                        .font(.headline)
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                    Button("重试连接") {
+                        loadCurrentDirectory()
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 9)
+                    .background(ThemeTokens.accentPrimary, in: Capsule())
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(displayedItems) { item in
+                            itemRow(item)
+                        }
+                    }
+                    .padding(ThemeTokens.screenHorizontalPadding)
+                }
             }
         }
         .background(ThemeTokens.canvasBase.ignoresSafeArea())
@@ -443,52 +588,49 @@ struct RemoteDirectoryBrowserView: View {
                 .accessibilityLabel("仅显示已离线缓存")
             }
         }
+        .onAppear {
+            if levels.isEmpty, let rootURL = URL(string: source.hostURL) {
+                levels = [BreadcrumbLevel(title: "根目录", url: rootURL)]
+                loadCurrentDirectory()
+            }
+        }
     }
 
-    private func nodeRow(_ node: RemoteNode) -> some View {
-        Button {
-            if node.isFolder {
-                breadcrumbs.append(node.name)
-            } else if node.isStreamable || node.isCached {
-                let vol = ComicVolume(
-                    title: node.name,
-                    volumeNumber: 1,
-                    fileFormat: node.format,
-                    fileSizeBytes: node.sizeBytes,
-                    remotePath: "/\(breadcrumbs.joined(separator: "/"))/\(node.name)",
-                    localCachePath: node.isCached ? "/cache/\(node.name)" : nil,
-                    totalPages: 186,
-                    currentPage: 1
-                )
-                onOpenVolume(vol)
-            } else {
-                simulateDownloadThenOpen(node: node)
-            }
+    private func itemRow(_ item: RemoteDirectoryItem) -> some View {
+        let resolvedURL = resolveItemURL(item)
+        let cachedURL = localCachedURL(for: item)
+        let downloadKey = resolvedURL?.absoluteString ?? ""
+        let progress = downloadManager.activeProgress[downloadKey]
+
+        return Button {
+            handleItemTap(item, resolvedURL: resolvedURL, cachedURL: cachedURL)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
-                    Image(systemName: node.isFolder ? "folder.fill" : "doc.zipper")
+                    Image(systemName: item.isDirectory ? "folder.fill" : "doc.zipper")
                         .font(.system(size: 20))
-                        .foregroundStyle(node.isFolder ? ThemeTokens.accentPrimary : ThemeTokens.textSecondary)
+                        .foregroundStyle(item.isDirectory ? ThemeTokens.accentPrimary : ThemeTokens.textSecondary)
                         .frame(width: 36, height: 36)
                         .background(ThemeTokens.canvasBase, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(node.name)
+                        Text(item.name)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(ThemeTokens.textPrimary)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
 
-                        if !node.isFolder {
+                        if !item.isDirectory {
                             HStack(spacing: 6) {
-                                Text(ByteCountFormatter.string(fromByteCount: node.sizeBytes, countStyle: .file))
-                                    .font(.system(size: 12))
-                                    .monospacedDigit()
-                                    .foregroundStyle(ThemeTokens.textSecondary)
+                                if item.contentLength > 0 {
+                                    Text(StorageBreakdown.format(item.contentLength))
+                                        .font(.system(size: 12))
+                                        .monospacedDigit()
+                                        .foregroundStyle(ThemeTokens.textSecondary)
+                                }
 
-                                if node.isStreamable {
-                                    PillBadge(text: "\(node.format) 流式秒开")
+                                if item.isStreamable {
+                                    PillBadge(text: "\(item.fileFormat) 流式秒开")
                                 } else {
                                     PillBadge(
                                         text: "需下载后解压",
@@ -502,47 +644,192 @@ struct RemoteDirectoryBrowserView: View {
 
                     Spacer(minLength: 4)
 
-                    if node.isFolder {
+                    if item.isDirectory {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(ThemeTokens.textMuted)
                     } else {
                         VolumeCacheStatusIcon(
-                            state: node.isCached ? .cachedLocally : (node.isStreamable ? .streamingCloud : .downloadRequired)
+                            state: cachedURL != nil ? .cachedLocally : (item.isStreamable ? .streamingCloud : .downloadRequired)
                         )
                     }
                 }
 
-                if downloadingNodeID == node.id {
-                    ProgressView(value: downloadProgress)
-                        .tint(ThemeTokens.statusWarning)
+                if let progress {
+                    HStack(spacing: 8) {
+                        ProgressView(value: progress)
+                            .tint(ThemeTokens.accentPrimary)
+                        Text("\(Int((progress * 100).rounded()))%")
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeTokens.textSecondary)
+                    }
                 }
             }
             .padding(12)
             .lightSurfaceCard()
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            if !item.isDirectory, let url = resolvedURL {
+                Button {
+                    downloadAndImport(url: url, item: item, openAfterDownload: false)
+                } label: {
+                    Label("离线缓存到本地", systemImage: "arrow.down.circle")
+                }
+            }
+        }
     }
 
-    private func simulateDownloadThenOpen(node: RemoteNode) {
-        downloadingNodeID = node.id
-        downloadProgress = 0.2
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            downloadProgress = 1.0
-            if let idx = nodes.firstIndex(where: { $0.id == node.id }) {
-                nodes[idx].isCached = true
+    private func handleItemTap(_ item: RemoteDirectoryItem, resolvedURL: URL?, cachedURL: URL?) {
+        if item.isDirectory {
+            if let target = resolvedURL {
+                levels.append(BreadcrumbLevel(title: item.name, url: target))
+                loadCurrentDirectory()
             }
-            downloadingNodeID = nil
+            return
+        }
+
+        if let cachedURL {
             let vol = ComicVolume(
-                title: node.name,
+                title: item.name,
                 volumeNumber: 1,
-                fileFormat: node.format,
-                fileSizeBytes: node.sizeBytes,
-                localCachePath: "/cache/\(node.name)",
-                totalPages: 196,
+                fileFormat: item.fileFormat,
+                fileSizeBytes: item.contentLength,
+                remotePath: resolvedURL?.absoluteString,
+                remoteSourceID: source.id,
+                localCachePath: cachedURL.path,
+                totalPages: 1,
                 currentPage: 1
             )
             onOpenVolume(vol)
+            return
         }
+
+        guard let resolvedURL else { return }
+
+        // WebDAV CBZ / ZIP 支持 HTTP Range 真·流式直读，无需下载整包
+        if source.protocolType == .webdav && (item.fileFormat == "CBZ" || item.fileFormat == "ZIP") {
+            let vol = ComicVolume(
+                title: item.name,
+                volumeNumber: 1,
+                fileFormat: item.fileFormat,
+                fileSizeBytes: item.contentLength,
+                remotePath: resolvedURL.absoluteString,
+                remoteSourceID: source.id,
+                localCachePath: nil,
+                totalPages: 1,
+                currentPage: 1
+            )
+            onOpenVolume(vol)
+        } else {
+            // 非流式文件（CBR / PDF / OPDS acquisition）走真实下载队列后自动打开
+            downloadAndImport(url: resolvedURL, item: item, openAfterDownload: true)
+        }
+    }
+
+    private func downloadAndImport(url: URL, item: RemoteDirectoryItem, openAfterDownload: Bool) {
+        Task {
+            do {
+                let localURL = try await downloadManager.download(
+                    from: url,
+                    suggestedFilename: item.name,
+                    authHeader: authHeader,
+                    toTemporaryCache: false
+                )
+                await MainActor.run {
+                    if let series = try? ComicImporter.importLocalArchive(from: localURL, into: modelContext),
+                       openAfterDownload,
+                       let vol = series.activeVolume {
+                        onOpenVolume(vol)
+                    } else if openAfterDownload {
+                        let vol = ComicVolume(
+                            title: item.name,
+                            volumeNumber: 1,
+                            fileFormat: item.fileFormat,
+                            fileSizeBytes: item.contentLength,
+                            remotePath: url.absoluteString,
+                            remoteSourceID: source.id,
+                            localCachePath: localURL.path,
+                            totalPages: 1,
+                            currentPage: 1
+                        )
+                        onOpenVolume(vol)
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func loadCurrentDirectory() {
+        guard let url = currentURL else { return }
+        isLoading = true
+        errorMessage = nil
+
+        let proto = source.protocolType
+        let username = source.username
+        let password = KeychainService.shared.loadSecret(forAccount: source.id.uuidString)
+
+        Task {
+            do {
+                switch proto {
+                case .webdav:
+                    let client = WebDAVClient()
+                    let list = try await client.listDirectory(url: url, username: username, password: password)
+                    await MainActor.run {
+                        items = list
+                        isLoading = false
+                    }
+                case .opds:
+                    let client = OPDSClient()
+                    let feed = try await client.fetchFeed(url: url, username: username, password: password)
+                    let mapped: [RemoteDirectoryItem] = feed.entries.compactMap { entry in
+                        if let sub = entry.subsectionURL {
+                            return RemoteDirectoryItem(href: sub, name: entry.title, isDirectory: true, contentLength: 0)
+                        }
+                        if let acq = entry.acquisitionURL ?? entry.pageStreamTemplateURL {
+                            return RemoteDirectoryItem(href: acq, name: entry.title, isDirectory: false, contentLength: 0)
+                        }
+                        return nil
+                    }
+                    await MainActor.run {
+                        items = mapped
+                        isLoading = false
+                    }
+                case .smb:
+                    await MainActor.run {
+                        items = []
+                        errorMessage = "请在「添加源」中配置该 NAS 的 WebDAV 或 Komga OPDS 地址即可直接浏览与流式直读（原生 SMB 3.0 传输库将在后续版本接入）。"
+                        isLoading = false
+                    }
+                default:
+                    await MainActor.run {
+                        items = []
+                        errorMessage = "该云盘源需先完成官方 OAuth 授权后浏览。"
+                        isLoading = false
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    items = []
+                    errorMessage = error.localizedDescription
+                    isLoading = false
+                }
+            }
+        }
+    }
+
+    private func resolveItemURL(_ item: RemoteDirectoryItem) -> URL? {
+        guard let base = currentURL else { return URL(string: item.href) }
+        return URL(string: item.href, relativeTo: base)?.absoluteURL
+    }
+
+    private func localCachedURL(for item: RemoteDirectoryItem) -> URL? {
+        let candidate = StorageManager.shared.localComicsDirectory.appendingPathComponent(item.name)
+        return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
     }
 }

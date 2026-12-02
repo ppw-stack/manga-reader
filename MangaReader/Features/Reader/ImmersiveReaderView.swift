@@ -59,7 +59,9 @@ struct ImmersiveReaderView: View {
     @State private var enhancedPages: [Int: CGImage] = [:]
     @State private var widePageIndices: Set<Int> = []
     @State private var zipReader: ZipArchiveReader?
+    @State private var remoteZipReader: RemoteZipArchiveReader?
     @State private var pdfReader: PDFArchiveReader?
+    @State private var remoteStreamError: String?
 
     @State private var autoScrollTask: Task<Void, Never>?
     @State private var sleepTimerTask: Task<Void, Never>?
@@ -818,29 +820,66 @@ struct ImmersiveReaderView: View {
     // MARK: - 归档解码、[-1, +3] 预加载、自动滚动与外设
 
     private func openArchiveIfLocal() {
-        guard let path = volume.localCachePath, FileManager.default.fileExists(atPath: path) else { return }
-        let url = URL(fileURLWithPath: path)
-        guard let format = try? ArchiveEntryFilter.sniffFormat(at: url) else { return }
-        switch format {
-        case .zip:
-            if let reader = try? ZipArchiveReader(url: url) {
-                zipReader = reader
-                if reader.pageCount > 0 && volume.totalPages != reader.pageCount {
-                    volume.totalPages = reader.pageCount
-                    volume.currentPage = min(volume.currentPage, reader.pageCount)
+        if let path = volume.localCachePath, FileManager.default.fileExists(atPath: path) {
+            let url = URL(fileURLWithPath: path)
+            guard let format = try? ArchiveEntryFilter.sniffFormat(at: url) else { return }
+            switch format {
+            case .zip:
+                if let reader = try? ZipArchiveReader(url: url) {
+                    zipReader = reader
+                    if reader.pageCount > 0 && volume.totalPages != reader.pageCount {
+                        volume.totalPages = reader.pageCount
+                        volume.currentPage = min(volume.currentPage, reader.pageCount)
+                    }
                 }
-            }
-        case .pdf:
-            if let reader = try? PDFArchiveReader(url: url) {
-                pdfReader = reader
-                if reader.pageCount > 0 && volume.totalPages != reader.pageCount {
-                    volume.totalPages = reader.pageCount
-                    volume.currentPage = min(volume.currentPage, reader.pageCount)
+            case .pdf:
+                if let reader = try? PDFArchiveReader(url: url) {
+                    pdfReader = reader
+                    if reader.pageCount > 0 && volume.totalPages != reader.pageCount {
+                        volume.totalPages = reader.pageCount
+                        volume.currentPage = min(volume.currentPage, reader.pageCount)
+                    }
                 }
+            default:
+                break
             }
-        default:
-            break
+            return
         }
+
+        // 若无本地缓存且 remotePath 是 HTTP(S) URL，则启用 HTTP Range 远端 CBZ 真·流式直读
+        if let remoteStr = volume.remotePath,
+           let remoteURL = URL(string: remoteStr),
+           (remoteURL.scheme == "http" || remoteURL.scheme == "https") {
+            let authHeader = resolveRemoteAuthHeader()
+            Task {
+                do {
+                    let reader = try await RemoteZipArchiveReader.open(url: remoteURL, authHeader: authHeader)
+                    await MainActor.run {
+                        remoteZipReader = reader
+                        if reader.pageCount > 0 {
+                            volume.totalPages = reader.pageCount
+                            volume.currentPage = min(volume.currentPage, reader.pageCount)
+                        }
+                        loadVisiblePages()
+                    }
+                } catch {
+                    await MainActor.run {
+                        remoteStreamError = error.localizedDescription
+                    }
+                }
+            }
+        }
+    }
+
+    private func resolveRemoteAuthHeader() -> String? {
+        guard let sourceID = volume.remoteSourceID else { return nil }
+        let descriptor = FetchDescriptor<RemoteSource>(predicate: #Predicate { $0.id == sourceID })
+        guard let source = (try? modelContext.fetch(descriptor))?.first,
+              let username = source.username, !username.isEmpty,
+              let password = KeychainService.shared.loadSecret(forAccount: sourceID.uuidString) else {
+            return nil
+        }
+        return WebDAVClient.makeBasicAuthHeader(username: username, password: password)
     }
 
     private func loadVisiblePages() {
@@ -882,6 +921,22 @@ struct ImmersiveReaderView: View {
                   let cg = try? reader.renderPage(at: idx, maxPixelSize: 2400) {
             preloadCache.store(cg, forKey: key)
             rawCG = cg
+        } else if let remote = remoteZipReader, idx < remote.pageCount {
+            Task {
+                if let data = try? await remote.readImageData(at: idx),
+                   let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
+                    preloadCache.store(cg, forKey: key)
+                    await MainActor.run {
+                        if cg.width > cg.height { widePageIndices.insert(pageNumber) }
+                        let finalImg = settings.autoCropBorders
+                            ? BorderCropDetector.cropBorders(from: cg, tolerance: settings.cropTolerance)
+                            : cg
+                        decodedPages[pageNumber] = finalImg
+                        triggerSuperResolutionForVisiblePages()
+                    }
+                }
+            }
+            return
         }
 
         guard let img = rawCG else { return }

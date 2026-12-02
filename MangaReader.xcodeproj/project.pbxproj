@@ -28,8 +28,11 @@
 		799D290F3CA52D62C322F7CA /* StorageManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72834489D60160B3E6454074 /* StorageManager.swift */; };
 		82DA04DF12AD73DD605548D8 /* RemoteLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B4C487CB607A258CFD333E0 /* RemoteLibraryView.swift */; };
 		8B66D5858678BE4226F17D9A /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C786B6A3E957289A58D6BA6D /* MainTabView.swift */; };
+		9291EA8D617230D21D8C99BE /* RemoteConnectivityTester.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69E322BCE585FB4D8BCD7C4E /* RemoteConnectivityTester.swift */; };
+		92D6A2A01B0D5FCDCC388B67 /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F5C486F963BCAB5DFC8EF4 /* DownloadManager.swift */; };
 		92DB01E585F978342F685355 /* RTLProgressSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 961B41DADF6418A0DCB3A8C2 /* RTLProgressSlider.swift */; };
 		9936B3B13E1600E771DD679D /* WiFiTransferServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 659E00A313BE657919A2043B /* WiFiTransferServer.swift */; };
+		9E76BE2C59D5426F17939E12 /* RemoteZipArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B592002545E516908F196AA7 /* RemoteZipArchiveReader.swift */; };
 		A0F61079EE8D04487B0D1ACB /* CloudDriveClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2824CB8A0F4E22E1F7075455 /* CloudDriveClient.swift */; };
 		A4FEB72FA2B6E86E903B223F /* ReaderInputController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F529198EA6A84D4283A666F /* ReaderInputController.swift */; };
 		A6A783FF406713825891E7B5 /* SampleCovers in Resources */ = {isa = PBXBuildFile; fileRef = 64A14DFDDE8018827F37DF5B /* SampleCovers */; };
@@ -70,6 +73,7 @@
 		5C3E694B2E67FC8B28BFA1CB /* BiometricAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricAuthService.swift; sourceTree = "<group>"; };
 		64A14DFDDE8018827F37DF5B /* SampleCovers */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SampleCovers; path = MangaReader/Resources/SampleCovers; sourceTree = SOURCE_ROOT; };
 		659E00A313BE657919A2043B /* WiFiTransferServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiTransferServer.swift; sourceTree = "<group>"; };
+		69E322BCE585FB4D8BCD7C4E /* RemoteConnectivityTester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConnectivityTester.swift; sourceTree = "<group>"; };
 		72834489D60160B3E6454074 /* StorageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageManager.swift; sourceTree = "<group>"; };
 		85FF6AB4C1E54FA1235931E0 /* ImageIODecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageIODecoder.swift; sourceTree = "<group>"; };
 		93000387FFB4C887A82DF405 /* ReaderZoomablePageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderZoomablePageView.swift; sourceTree = "<group>"; };
@@ -78,7 +82,9 @@
 		970F14D0ED88D798DA4408D0 /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
 		9E87CC7A07D49941D07AE7AF /* CommonComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommonComponents.swift; sourceTree = "<group>"; };
 		A0C54A46E264A41E52F0FBF9 /* ComicDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicDetailView.swift; sourceTree = "<group>"; };
+		A8F5C486F963BCAB5DFC8EF4 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
 		A9DA743805A01C2891D1CAB0 /* SampleLibrarySeeder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLibrarySeeder.swift; sourceTree = "<group>"; };
+		B592002545E516908F196AA7 /* RemoteZipArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteZipArchiveReader.swift; sourceTree = "<group>"; };
 		C566248BC1247A71364885E5 /* ReaderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettings.swift; sourceTree = "<group>"; };
 		C62882453C6E69CA252A8EBA /* WebtoonTileSlicer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebtoonTileSlicer.swift; sourceTree = "<group>"; };
 		C786B6A3E957289A58D6BA6D /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
@@ -311,7 +317,10 @@
 			isa = PBXGroup;
 			children = (
 				2824CB8A0F4E22E1F7075455 /* CloudDriveClient.swift */,
+				A8F5C486F963BCAB5DFC8EF4 /* DownloadManager.swift */,
 				3510E961C2C5F6592B8896F5 /* OPDSClient.swift */,
+				69E322BCE585FB4D8BCD7C4E /* RemoteConnectivityTester.swift */,
+				B592002545E516908F196AA7 /* RemoteZipArchiveReader.swift */,
 				D44E5C967DDBAAFCCED266A8 /* WebDAVClient.swift */,
 			);
 			path = Remote;
@@ -401,6 +410,7 @@
 				694D5BA930392EC81E0D896D /* ComicVolume.swift in Sources */,
 				F549C2CDFB4C088B3C26A6FA /* CommonComponents.swift in Sources */,
 				F628B0941C1230EC48509A7B /* DoublePageSpreadPlanner.swift in Sources */,
+				92D6A2A01B0D5FCDCC388B67 /* DownloadManager.swift in Sources */,
 				32CA2CFEB6C486BD002A7180 /* ImageIODecoder.swift in Sources */,
 				488B958BD9A5703C9C70F45A /* ImmersiveReaderView.swift in Sources */,
 				72CDF890851B8A423F13ABB3 /* KeychainService.swift in Sources */,
@@ -414,8 +424,10 @@
 				A4FEB72FA2B6E86E903B223F /* ReaderInputController.swift in Sources */,
 				4DAC07DB77DD95ED2E10B26F /* ReaderSettings.swift in Sources */,
 				5B27AAB61CBB73860B9B9983 /* ReaderZoomablePageView.swift in Sources */,
+				9291EA8D617230D21D8C99BE /* RemoteConnectivityTester.swift in Sources */,
 				82DA04DF12AD73DD605548D8 /* RemoteLibraryView.swift in Sources */,
 				56349FDB18A11FA55327905F /* RemoteSource.swift in Sources */,
+				9E76BE2C59D5426F17939E12 /* RemoteZipArchiveReader.swift in Sources */,
 				F7436FDF2993EB4A44E9DA16 /* SampleLibrarySeeder.swift in Sources */,
 				CB690D47B15D7C7DA315ED76 /* SettingsView.swift in Sources */,
 				799D290F3CA52D62C322F7CA /* StorageManager.swift in Sources */,

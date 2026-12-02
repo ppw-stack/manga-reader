@@ -15,6 +15,7 @@ public final class ComicVolume {
     public var fileFormat: String          // "CBZ", "CBR", "ZIP", "PDF", "7Z"
     public var fileSizeBytes: Int64
     public var remotePath: String?
+    public var remoteSourceID: UUID?
     public var localCachePath: String?     // 非空表示已离线缓存
     public var totalPages: Int
     public var currentPage: Int            // 1-based
@@ -31,6 +32,7 @@ public final class ComicVolume {
         fileFormat: String = "CBZ",
         fileSizeBytes: Int64 = 0,
         remotePath: String? = nil,
+        remoteSourceID: UUID? = nil,
         localCachePath: String? = nil,
         totalPages: Int = 1,
         currentPage: Int = 1,
@@ -46,6 +48,7 @@ public final class ComicVolume {
         self.fileFormat = fileFormat.uppercased()
         self.fileSizeBytes = fileSizeBytes
         self.remotePath = remotePath
+        self.remoteSourceID = remoteSourceID
         self.localCachePath = localCachePath
         self.totalPages = max(1, totalPages)
         self.currentPage = min(max(1, currentPage), max(1, totalPages))
