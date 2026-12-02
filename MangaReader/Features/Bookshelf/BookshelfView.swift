@@ -116,7 +116,20 @@ struct BookshelfView: View {
                 }
 
                 Button {
-                    withAnimation { showingPrivateVault.toggle() }
+                    if showingPrivateVault {
+                        withAnimation { showingPrivateVault = false }
+                    } else if readerSettings.faceIDVaultEnabled {
+                        Task {
+                            let result = await BiometricAuthService.shared.authenticatePrivateVault()
+                            if result == .authenticated || result == .unavailable {
+                                await MainActor.run {
+                                    withAnimation { showingPrivateVault = true }
+                                }
+                            }
+                        }
+                    } else {
+                        withAnimation { showingPrivateVault = true }
+                    }
                 } label: {
                     Image(systemName: showingPrivateVault ? "lock.open.fill" : "lock.fill")
                         .foregroundStyle(showingPrivateVault ? ThemeTokens.accentPrimary : ThemeTokens.textPrimary)

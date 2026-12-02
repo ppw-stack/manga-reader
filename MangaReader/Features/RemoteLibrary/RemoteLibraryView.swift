@@ -12,6 +12,8 @@ struct RemoteLibraryView: View {
     let onOpenVolume: (ComicVolume) -> Void
 
     @State private var wifiTransferEnabled = false
+    @State private var wifiServer = WiFiTransferServer()
+    @State private var activeTransferURL = ""
     @State private var copiedAddress = false
     @State private var showAddSourceSheet = false
     @State private var isRefreshing = false
@@ -19,7 +21,6 @@ struct RemoteLibraryView: View {
     private var selfHostedSources: [RemoteSource] { sources.filter { $0.isSelfHosted } }
     private var cloudDriveSources: [RemoteSource] { sources.filter { $0.isCloudDrive } }
     private var onlineCount: Int { sources.filter { $0.isOnline }.count }
-    private let lanTransferURL = "http://192.168.1.10:8888"
 
     var body: some View {
         ScrollView {
@@ -210,17 +211,42 @@ struct RemoteLibraryView: View {
                     }
                 }
                 .tint(ThemeTokens.accentPrimary)
+                .onChange(of: wifiTransferEnabled) { _, enabled in
+                    if enabled {
+                        wifiServer.onFileUploaded = { url in
+                            Task { @MainActor in
+                                _ = try? ComicImporter.importLocalArchive(from: url, into: modelContext)
+                            }
+                        }
+                        try? wifiServer.start(port: 8888) { _ in
+                            Task { @MainActor in
+                                activeTransferURL = wifiServer.serverURLString
+                            }
+                        }
+                        activeTransferURL = wifiServer.serverURLString
+                    } else {
+                        wifiServer.stop()
+                        activeTransferURL = ""
+                    }
+                }
+                .onDisappear {
+                    if wifiTransferEnabled {
+                        wifiServer.stop()
+                        wifiTransferEnabled = false
+                    }
+                }
 
                 if wifiTransferEnabled {
+                    let displayURL = activeTransferURL.isEmpty ? wifiServer.serverURLString : activeTransferURL
                     HStack {
-                        Text(lanTransferURL)
+                        Text(displayURL)
                             .font(.system(size: 13, weight: .semibold, design: .monospaced))
                             .foregroundStyle(ThemeTokens.accentPrimary)
                             .lineLimit(1)
                         Spacer()
                         Button(copiedAddress ? "已复制" : "复制地址") {
                             #if canImport(UIKit)
-                            UIPasteboard.general.string = lanTransferURL
+                            UIPasteboard.general.string = displayURL
                             #endif
                             copiedAddress = true
                             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {

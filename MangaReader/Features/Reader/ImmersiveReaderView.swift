@@ -188,6 +188,12 @@ struct ImmersiveReaderView: View {
             }
             loadCurrentPage()
         }
+        .onChange(of: settings.autoCropBorders) { _, _ in
+            loadCurrentPage()
+        }
+        .onChange(of: settings.cropTolerance) { _, _ in
+            if settings.autoCropBorders { loadCurrentPage() }
+        }
     }
 
     // MARK: - 画布
@@ -566,17 +572,24 @@ struct ImmersiveReaderView: View {
     private func loadCurrentPage() {
         let idx = max(0, volume.currentPage - 1)
         let key = "\(volume.id.uuidString)_\(idx)"
+        var resolvedImage: CGImage?
         if let cached = preloadCache.image(forKey: key) {
-            decodedPageImage = cached
+            resolvedImage = cached
         } else if let reader = zipReader, idx < reader.pageCount,
                   let data = try? reader.readImageData(at: idx),
                   let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
             preloadCache.store(cg, forKey: key)
-            decodedPageImage = cg
+            resolvedImage = cg
         } else if let reader = pdfReader, idx < reader.pageCount,
                   let cg = try? reader.renderPage(at: idx, maxPixelSize: 2400) {
             preloadCache.store(cg, forKey: key)
-            decodedPageImage = cg
+            resolvedImage = cg
+        }
+
+        if let img = resolvedImage, settings.autoCropBorders {
+            decodedPageImage = BorderCropDetector.cropBorders(from: img, tolerance: settings.cropTolerance)
+        } else {
+            decodedPageImage = resolvedImage
         }
 
         if let reader = zipReader {
