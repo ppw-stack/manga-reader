@@ -101,4 +101,20 @@ final class Phase3ServicesTests: XCTestCase {
         XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer token_xyz")
         XCTAssertEqual(req.value(forHTTPHeaderField: "Range"), "bytes=1024-2047")
     }
+
+    // MARK: - 5. 3×3 九宫格翻页热区解析 (Sprint 1)
+
+    func testTapZoneResolverPresets() {
+        // 中央区域始终呼出 HUD
+        XCTAssertEqual(TapZoneResolver.resolve(normalizedPoint: CGPoint(x: 0.5, y: 0.5), preset: .rightHandedRTL, direction: .rtl), .toggleHUD)
+        // 日漫右翻：左侧为下一页，右侧为上一页
+        XCTAssertEqual(TapZoneResolver.resolve(normalizedPoint: CGPoint(x: 0.15, y: 0.5), preset: .rightHandedRTL, direction: .rtl), .nextPage)
+        XCTAssertEqual(TapZoneResolver.resolve(normalizedPoint: CGPoint(x: 0.85, y: 0.5), preset: .rightHandedRTL, direction: .rtl), .previousPage)
+        // 美漫左翻：右侧为下一页，左侧为上一页
+        XCTAssertEqual(TapZoneResolver.resolve(normalizedPoint: CGPoint(x: 0.85, y: 0.5), preset: .leftHandedLTR, direction: .ltr), .nextPage)
+        XCTAssertEqual(TapZoneResolver.resolve(normalizedPoint: CGPoint(x: 0.15, y: 0.5), preset: .leftHandedLTR, direction: .ltr), .previousPage)
+        // 条漫热区：下方下一页，上方上一页
+        XCTAssertEqual(TapZoneResolver.resolve(normalizedPoint: CGPoint(x: 0.5, y: 0.9), preset: .verticalWebtoon, direction: .webtoon), .nextPage)
+        XCTAssertEqual(TapZoneResolver.resolve(normalizedPoint: CGPoint(x: 0.5, y: 0.1), preset: .verticalWebtoon, direction: .webtoon), .previousPage)
+    }
 }

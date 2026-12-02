@@ -8,12 +8,48 @@ public enum SampleLibrarySeeder {
         let existingSeriesCount = (try? context.fetchCount(FetchDescriptor<ComicSeries>())) ?? 0
         if existingSeriesCount == 0 {
             seedSeries(into: context)
+        } else {
+            ensureBundledDemoCBZLinked(in: context)
         }
         let existingSourceCount = (try? context.fetchCount(FetchDescriptor<RemoteSource>())) ?? 0
         if existingSourceCount == 0 {
             seedRemoteSources(into: context)
         }
         try? context.save()
+    }
+
+    /// 将 Bundle 内置的真实多页原创 CBZ 复制到本地目录并绑定到演示卷，确保首次真机体验即可真实翻页
+    private static func installBundledDemoCBZ() -> (path: String, size: Int64, pages: Int)? {
+        guard let bundleURL = Bundle.main.url(
+            forResource: "echoes_vol4_demo",
+            withExtension: "cbz",
+            subdirectory: "SampleCovers"
+        ) ?? Bundle.main.url(forResource: "echoes_vol4_demo", withExtension: "cbz") else {
+            return nil
+        }
+        StorageManager.shared.ensureDirectoriesExist()
+        let dest = StorageManager.shared.localComicsDirectory.appendingPathComponent("echoes_vol4_demo.cbz")
+        if !FileManager.default.fileExists(atPath: dest.path) {
+            try? FileManager.default.copyItem(at: bundleURL, to: dest)
+        }
+        let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 6_500_000
+        let pages = (try? ZipArchiveReader(url: dest).pageCount) ?? 6
+        return (dest.path, size, pages)
+    }
+
+    @MainActor
+    private static func ensureBundledDemoCBZLinked(in context: ModelContext) {
+        guard let demo = installBundledDemoCBZ() else { return }
+        let descriptor = FetchDescriptor<ComicVolume>()
+        guard let volumes = try? context.fetch(descriptor) else { return }
+        for vol in volumes where vol.title.contains("苍穹之翼") {
+            if vol.localCachePath == nil || !FileManager.default.fileExists(atPath: vol.localCachePath!) {
+                vol.localCachePath = demo.path
+                vol.fileSizeBytes = demo.size
+                vol.totalPages = demo.pages
+                vol.currentPage = min(vol.currentPage, demo.pages)
+            }
+        }
     }
 
     @MainActor
@@ -33,11 +69,12 @@ public enum SampleLibrarySeeder {
             collectionName: "科幻收藏",
             isOngoing: true
         )
+        let demoCBZ = installBundledDemoCBZ()
         starDome.volumes = [
-            ComicVolume(title: "第 1 卷 · 轨道起点", volumeNumber: 1, fileFormat: "CBZ", fileSizeBytes: 142_000_000, remotePath: "/Comics/星穹回响/Vol.01.cbz", localCachePath: "/cache/star_v1.cbz", totalPages: 184, currentPage: 184, isRead: true, series: starDome),
-            ComicVolume(title: "第 2 卷 · 静默扇区", volumeNumber: 2, fileFormat: "CBZ", fileSizeBytes: 151_000_000, remotePath: "/Comics/星穹回响/Vol.02.cbz", localCachePath: "/cache/star_v2.cbz", totalPages: 192, currentPage: 192, isRead: true, series: starDome),
-            ComicVolume(title: "第 3 卷 · 碎环信号", volumeNumber: 3, fileFormat: "CBZ", fileSizeBytes: 148_000_000, remotePath: "/Comics/星穹回响/Vol.03.cbz", totalPages: 180, currentPage: 180, isRead: true, series: starDome),
-            ComicVolume(title: "第 4 卷 · 苍穹之翼", volumeNumber: 4, fileFormat: "CBZ", fileSizeBytes: 158_000_000, remotePath: "/Comics/星穹回响/Vol.04.cbz", localCachePath: "/cache/star_v4.cbz", totalPages: 186, currentPage: 126, isRead: false, series: starDome),
+            ComicVolume(title: "第 1 卷 · 轨道起点", volumeNumber: 1, fileFormat: "CBZ", fileSizeBytes: 142_000_000, remotePath: "/Comics/星穹回响/Vol.01.cbz", localCachePath: demoCBZ?.path, totalPages: demoCBZ?.pages ?? 6, currentPage: demoCBZ?.pages ?? 6, isRead: true, series: starDome),
+            ComicVolume(title: "第 2 卷 · 静默扇区", volumeNumber: 2, fileFormat: "CBZ", fileSizeBytes: 151_000_000, remotePath: "/Comics/星穹回响/Vol.02.cbz", localCachePath: demoCBZ?.path, totalPages: demoCBZ?.pages ?? 6, currentPage: demoCBZ?.pages ?? 6, isRead: true, series: starDome),
+            ComicVolume(title: "第 3 卷 · 碎环信号", volumeNumber: 3, fileFormat: "CBZ", fileSizeBytes: 148_000_000, remotePath: "/Comics/星穹回响/Vol.03.cbz", totalPages: demoCBZ?.pages ?? 6, currentPage: demoCBZ?.pages ?? 6, isRead: true, series: starDome),
+            ComicVolume(title: "第 4 卷 · 苍穹之翼", volumeNumber: 4, fileFormat: "CBZ", fileSizeBytes: demoCBZ?.size ?? 6_500_000, remotePath: "/Comics/星穹回响/Vol.04.cbz", localCachePath: demoCBZ?.path, totalPages: demoCBZ?.pages ?? 6, currentPage: 2, isRead: false, series: starDome),
             ComicVolume(title: "第 5 卷 · 远日点回声", volumeNumber: 5, fileFormat: "CBR", fileSizeBytes: 164_000_000, remotePath: "/Comics/星穹回响/Vol.05.cbr", totalPages: 196, currentPage: 1, isRead: false, series: starDome)
         ]
 

@@ -27,7 +27,9 @@ targets:
       path: MangaReader/Resources/Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mangareader.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.ppwstack.mangareader
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: <your-team-id>
         INFOPLIST_FILE: MangaReader/Resources/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: true

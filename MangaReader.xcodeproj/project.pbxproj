@@ -21,6 +21,7 @@
 		56349FDB18A11FA55327905F /* RemoteSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3E5A4F814E35D12E62C21A9 /* RemoteSource.swift */; };
 		576F771D37F1DA40EF5D9D38 /* ComicImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D8AA7AEEC337DE6C61772F4 /* ComicImporter.swift */; };
 		5819E0110516A94DDA47539F /* ComicDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0C54A46E264A41E52F0FBF9 /* ComicDetailView.swift */; };
+		5B27AAB61CBB73860B9B9983 /* ReaderZoomablePageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93000387FFB4C887A82DF405 /* ReaderZoomablePageView.swift */; };
 		694D5BA930392EC81E0D896D /* ComicVolume.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1830162AF984FB9F4CFCA170 /* ComicVolume.swift */; };
 		6DBDE4D2853F685E4DCE0C30 /* PagePreloadCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14914527C27C0231241552EB /* PagePreloadCache.swift */; };
 		72CDF890851B8A423F13ABB3 /* KeychainService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 970F14D0ED88D798DA4408D0 /* KeychainService.swift */; };
@@ -43,11 +44,13 @@
 		F549C2CDFB4C088B3C26A6FA /* CommonComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E87CC7A07D49941D07AE7AF /* CommonComponents.swift */; };
 		F628B0941C1230EC48509A7B /* DoublePageSpreadPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C97F1A7FB0155E1ACFF19A /* DoublePageSpreadPlanner.swift */; };
 		F7436FDF2993EB4A44E9DA16 /* SampleLibrarySeeder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9DA743805A01C2891D1CAB0 /* SampleLibrarySeeder.swift */; };
+		F87FBEC1F503FBB38FC5D8B2 /* TapZoneResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07582FA5A12A2C26CB907BF3 /* TapZoneResolver.swift */; };
 		FC212A31519FD9AAC2771326 /* BiometricAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3E694B2E67FC8B28BFA1CB /* BiometricAuthService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		0276351C8A2E840A5E312DB5 /* ComicInfoParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicInfoParser.swift; sourceTree = "<group>"; };
+		07582FA5A12A2C26CB907BF3 /* TapZoneResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapZoneResolver.swift; sourceTree = "<group>"; };
 		11F07E98B983603870F2F310 /* SuperResolutionPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuperResolutionPipeline.swift; sourceTree = "<group>"; };
 		14914527C27C0231241552EB /* PagePreloadCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagePreloadCache.swift; sourceTree = "<group>"; };
 		157B2E2D3E1E0D04B6B3D838 /* MangaReader.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MangaReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -69,6 +72,7 @@
 		659E00A313BE657919A2043B /* WiFiTransferServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiTransferServer.swift; sourceTree = "<group>"; };
 		72834489D60160B3E6454074 /* StorageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageManager.swift; sourceTree = "<group>"; };
 		85FF6AB4C1E54FA1235931E0 /* ImageIODecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageIODecoder.swift; sourceTree = "<group>"; };
+		93000387FFB4C887A82DF405 /* ReaderZoomablePageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderZoomablePageView.swift; sourceTree = "<group>"; };
 		961B41DADF6418A0DCB3A8C2 /* RTLProgressSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RTLProgressSlider.swift; sourceTree = "<group>"; };
 		96285B00693332D2F918EA87 /* BorderCropDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BorderCropDetector.swift; sourceTree = "<group>"; };
 		970F14D0ED88D798DA4408D0 /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
@@ -148,6 +152,7 @@
 			children = (
 				FB25462C1BDA3E65066516DC /* ImmersiveReaderView.swift */,
 				407476D517EF4BE28AA45BCE /* LiveTextImageView.swift */,
+				93000387FFB4C887A82DF405 /* ReaderZoomablePageView.swift */,
 			);
 			path = Reader;
 			sourceTree = "<group>";
@@ -254,6 +259,7 @@
 			isa = PBXGroup;
 			children = (
 				2F529198EA6A84D4283A666F /* ReaderInputController.swift */,
+				07582FA5A12A2C26CB907BF3 /* TapZoneResolver.swift */,
 			);
 			path = Input;
 			sourceTree = "<group>";
@@ -342,6 +348,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1500;
 				TargetAttributes = {
+					CDD81BEBD7A05156F9A7A11E = {
+						DevelopmentTeam = <your-team-id>;
+						ProvisioningStyle = Automatic;
+					};
 				};
 			};
 			buildConfigurationList = 7EB5164AB6A2D29A186AA2BE /* Build configuration list for PBXProject "MangaReader" */;
@@ -403,12 +413,14 @@
 				92DB01E585F978342F685355 /* RTLProgressSlider.swift in Sources */,
 				A4FEB72FA2B6E86E903B223F /* ReaderInputController.swift in Sources */,
 				4DAC07DB77DD95ED2E10B26F /* ReaderSettings.swift in Sources */,
+				5B27AAB61CBB73860B9B9983 /* ReaderZoomablePageView.swift in Sources */,
 				82DA04DF12AD73DD605548D8 /* RemoteLibraryView.swift in Sources */,
 				56349FDB18A11FA55327905F /* RemoteSource.swift in Sources */,
 				F7436FDF2993EB4A44E9DA16 /* SampleLibrarySeeder.swift in Sources */,
 				CB690D47B15D7C7DA315ED76 /* SettingsView.swift in Sources */,
 				799D290F3CA52D62C322F7CA /* StorageManager.swift in Sources */,
 				DAB674AF4BA2D1BEB593BB8A /* SuperResolutionPipeline.swift in Sources */,
+				F87FBEC1F503FBB38FC5D8B2 /* TapZoneResolver.swift in Sources */,
 				46DFD841D4F02F1333CC14B4 /* ThemeTokens.swift in Sources */,
 				B8A6934C32FF4957722515C5 /* WebDAVClient.swift in Sources */,
 				18F1CE99D05F1712331A36C3 /* WebtoonTileSlicer.swift in Sources */,
@@ -491,6 +503,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = <your-team-id>;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = MangaReader/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -498,7 +512,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.mangareader.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ppwstack.mangareader;
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -510,6 +524,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = <your-team-id>;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = MangaReader/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -517,7 +533,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.mangareader.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ppwstack.mangareader;
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";

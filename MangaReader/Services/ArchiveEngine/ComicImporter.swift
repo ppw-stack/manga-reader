@@ -1,5 +1,8 @@
 import Foundation
+import CoreGraphics
+import ImageIO
 import SwiftData
+import UniformTypeIdentifiers
 
 public struct ImportInspectionResult: Sendable {
     public let sourceURL: URL
@@ -19,7 +22,7 @@ public enum ComicImportError: Error, LocalizedError {
     }
 }
 
-/// 本地漫画导入协调器：魔数嗅探 -> ComicInfo.xml 解析 -> 写入本地目录与 SwiftData
+/// 本地漫画导入协调器：魔数嗅探 -> ComicInfo.xml 解析 -> 封面缩略图提取 -> 同名系列自动归并 -> 写入 SwiftData
 public enum ComicImporter {
     public static func inspect(url: URL) throws -> ImportInspectionResult {
         let format = try ArchiveEntryFilter.sniffFormat(at: url)
@@ -48,6 +51,7 @@ public enum ComicImporter {
 
         var metadata: ComicInfoMetadata?
         var pageCount = 1
+        var coverCGImage: CGImage?
 
         switch format {
         case .zip:
@@ -57,12 +61,15 @@ public enum ComicImporter {
             if let xmlData = try reader.readComicInfoData() {
                 metadata = ComicInfoParser.parse(data: xmlData)
             }
+            if let firstPageData = try? reader.readImageData(at: 0) {
+                coverCGImage = ImageIODecoder.downsample(data: firstPageData, maxPixelSize: 720)
+            }
         case .pdf:
             let reader = try PDFArchiveReader(url: localURL)
             guard reader.pageCount > 0 else { throw ComicImportError.emptyArchive }
             pageCount = reader.pageCount
+            coverCGImage = try? reader.renderPage(at: 0, maxPixelSize: 720)
         case .rar, .sevenZip:
-            // 非流式格式记录为本地待解压卷
             pageCount = 1
         case .unknown:
             throw ComicImportError.unsupportedFormat
@@ -71,20 +78,39 @@ public enum ComicImporter {
         let seriesTitle = metadata?.series ?? fallbackTitle
         let volumeTitle = metadata?.title ?? fallbackTitle
         let direction = metadata?.inferredReadingDirection ?? .rtl
+        let savedCoverPath = coverCGImage.flatMap { saveCoverThumbnail($0, storage: storage) }
 
-        let series = ComicSeries(
-            title: seriesTitle,
-            author: metadata?.writer ?? "本地收藏",
-            summary: metadata?.summary ?? "",
-            tags: metadata?.genres ?? [],
-            sourceType: .local,
-            sourceName: "本地导入",
-            defaultDirection: direction,
-            lastReadAt: Date()
-        )
+        // 若已存在同名系列，自动归并为新分卷
+        let descriptor = FetchDescriptor<ComicSeries>(predicate: #Predicate { $0.title == seriesTitle })
+        let existingSeries = (try? context.fetch(descriptor))?.first
+
+        let targetSeries: ComicSeries
+        if let existingSeries {
+            targetSeries = existingSeries
+            if targetSeries.coverCachePath == nil, let savedCoverPath {
+                targetSeries.coverCachePath = savedCoverPath
+            }
+            targetSeries.lastReadAt = Date()
+        } else {
+            let newSeries = ComicSeries(
+                title: seriesTitle,
+                author: metadata?.writer ?? "本地收藏",
+                summary: metadata?.summary ?? "",
+                tags: metadata?.genres ?? [],
+                coverCachePath: savedCoverPath,
+                sourceType: .local,
+                sourceName: "本地导入",
+                defaultDirection: direction,
+                lastReadAt: Date()
+            )
+            context.insert(newSeries)
+            targetSeries = newSeries
+        }
+
+        let nextVolNum = metadata?.number ?? Double(targetSeries.volumes.count + 1)
         let volume = ComicVolume(
             title: volumeTitle,
-            volumeNumber: metadata?.number ?? 1,
+            volumeNumber: nextVolNum,
             fileFormat: format.displayFormatTag,
             fileSizeBytes: fileSize,
             localCachePath: localURL.path,
@@ -92,11 +118,43 @@ public enum ComicImporter {
             currentPage: 1,
             isRead: false,
             autoDetectedRTL: metadata?.isAutoDetectedRTL ?? false,
-            series: series
+            series: targetSeries
         )
-        series.volumes.append(volume)
-        context.insert(series)
+        targetSeries.volumes.append(volume)
         try context.save()
-        return series
+        return targetSeries
+    }
+
+    /// 删除作品并同步清理本地归档文件与缩略图
+    @MainActor
+    public static func deleteSeries(_ series: ComicSeries, from context: ModelContext) {
+        let fm = FileManager.default
+        for vol in series.volumes {
+            if let path = vol.localCachePath, !path.hasPrefix("bundle://"), fm.fileExists(atPath: path) {
+                try? fm.removeItem(atPath: path)
+            }
+        }
+        if let cover = series.coverCachePath, !cover.hasPrefix("bundle://"), fm.fileExists(atPath: cover) {
+            try? fm.removeItem(atPath: cover)
+        }
+        context.delete(series)
+        try? context.save()
+    }
+
+    private static func saveCoverThumbnail(_ image: CGImage, storage: StorageManager) -> String? {
+        storage.ensureDirectoriesExist()
+        let fileURL = storage.thumbnailsDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
+        guard let dest = CGImageDestinationCreateWithURL(
+            fileURL as CFURL,
+            UTType.jpeg.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.82]
+        CGImageDestinationAddImage(dest, image, options as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return fileURL.path
     }
 }

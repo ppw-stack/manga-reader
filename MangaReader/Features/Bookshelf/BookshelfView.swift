@@ -168,7 +168,7 @@ struct BookshelfView: View {
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: [.zip, .pdf, .archive, .data],
-            allowsMultipleSelection: false
+            allowsMultipleSelection: true
         ) { result in
             handleFileImport(result)
         }
@@ -329,6 +329,9 @@ struct BookshelfView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    seriesContextMenu(series)
+                }
             }
         }
     }
@@ -397,7 +400,49 @@ struct BookshelfView: View {
                     .lightSurfaceCard()
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    seriesContextMenu(series)
+                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func seriesContextMenu(_ series: ComicSeries) -> some View {
+        if let active = series.activeVolume {
+            Button {
+                onOpenVolume(active)
+            } label: {
+                Label("继续阅读", systemImage: "play.fill")
+            }
+        }
+
+        Button {
+            for vol in series.volumes {
+                vol.isRead = true
+                vol.currentPage = vol.totalPages
+            }
+            try? modelContext.save()
+        } label: {
+            Label("标记全部已读", systemImage: "checkmark.circle")
+        }
+
+        Button {
+            series.isPrivateVault.toggle()
+            try? modelContext.save()
+        } label: {
+            Label(
+                series.isPrivateVault ? "移出私密书架" : "移入私密书架",
+                systemImage: series.isPrivateVault ? "lock.open" : "lock.fill"
+            )
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
+            ComicImporter.deleteSeries(series, from: modelContext)
+        } label: {
+            Label("删除作品并清理本地文件", systemImage: "trash")
         }
     }
 
@@ -452,18 +497,19 @@ struct BookshelfView: View {
     private func handleFileImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
-            guard let url = urls.first else { return }
-            let accessed = url.startAccessingSecurityScopedResource()
-            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let inspection = try ComicImporter.inspect(url: url)
-                if inspection.requiresCBRRepackagePrompt && readerSettings.cbrImportPreference == .askEveryTime {
-                    pendingCBRURL = url
-                } else {
-                    performImport(url: url)
+            for url in urls {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let inspection = try ComicImporter.inspect(url: url)
+                    if inspection.requiresCBRRepackagePrompt && readerSettings.cbrImportPreference == .askEveryTime {
+                        pendingCBRURL = url
+                    } else {
+                        try ComicImporter.importLocalArchive(from: url, into: modelContext)
+                    }
+                } catch {
+                    importErrorMessage = error.localizedDescription
                 }
-            } catch {
-                importErrorMessage = error.localizedDescription
             }
         case .failure(let error):
             importErrorMessage = error.localizedDescription

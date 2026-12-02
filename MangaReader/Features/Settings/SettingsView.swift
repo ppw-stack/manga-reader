@@ -237,12 +237,26 @@ struct LocalOfflineDirectoryView: View {
                     .foregroundStyle(ThemeTokens.textSecondary)
             } else {
                 ForEach(files, id: \.self) { url in
-                    HStack {
+                    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    HStack(spacing: 12) {
                         Image(systemName: "doc.zipper")
                             .foregroundStyle(ThemeTokens.accentPrimary)
-                        Text(url.lastPathComponent)
-                            .lineLimit(2)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(url.lastPathComponent)
+                                .font(.system(size: 14, weight: .medium))
+                                .lineLimit(2)
+                            Text(StorageBreakdown.format(Int64(size)))
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(ThemeTokens.textSecondary)
+                        }
                     }
+                }
+                .onDelete { offsets in
+                    for idx in offsets {
+                        try? FileManager.default.removeItem(at: files[idx])
+                    }
+                    files = StorageManager.shared.listLocalComicFiles()
                 }
             }
         }
