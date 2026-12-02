@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
+<meta content="mobile_blank" name="shell-type"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<style>
+    @layer base {
+      html, body {
+        width: 100vw;
+        min-height: 100vh;
+        margin: 0;
+        padding: 0;
+        background-color: #000000;
+        color: #F5F7FA;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      body {
+        overscroll-behavior-y: none;
+      }
+      .pb-safe {
+        padding-bottom: env(safe-area-inset-bottom, 16px);
+      }
+      .pt-safe {
+        padding-top: env(safe-area-inset-top, 44px);
+      }
+    }
+    ::-webkit-scrollbar {
+      display: none;
+    }
+  </style>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "background": "#000000",
+            "surface": "#1C1E24",
+            "primary": "#0A84FF",
+            "primary-container": "#0A84FF",
+            "text-primary": "#F5F7FA",
+            "text-secondary": "#9CA3AF",
+            "text-muted": "#6B7280",
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-black text-[#F5F7FA] select-none relative min-h-screen w-full overflow-hidden antialiased">
+<main class="flex flex-col relative w-full h-[884px] bg-black overflow-hidden" id="reader-root"><div class="flex flex-col w-full relative h-[884px] bg-black select-none overflow-hidden font-body-md text-on-surface">
+<!-- Top Dark Frosted HUD -->
+<header class="fixed top-0 inset-x-0 z-30 bg-[#1C1E24]/85 backdrop-blur-xl border-b border-white/10 transition-all duration-300" id="top-hud">
+<!-- iOS Status Bar Simulation -->
+<div class="w-full flex items-center justify-between px-7 pt-3.5 pb-1 text-[#F5F7FA]">
+<span class="font-headline-sm text-body-sm font-semibold tracking-tight">9:41</span>
+<div class="flex items-center space-x-2 text-white">
+<span class="material-symbols-outlined text-[16px] leading-none">signal_cellular_alt</span>
+<span class="material-symbols-outlined text-[16px] leading-none">wifi</span>
+<span class="material-symbols-outlined text-[20px] leading-none">battery_full</span>
+</div>
+</div>
+<!-- Navigation Chrome -->
+<div class="flex items-center justify-between px-4 pb-3 pt-1">
+<!-- Back Button -->
+<button class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center active:scale-95 transition-transform text-[#F5F7FA]">
+<span class="material-symbols-outlined text-[20px]">chevron_left</span>
+</button>
+<!-- Comic Metadata -->
+<div class="flex flex-col items-center justify-center text-center px-2">
+<div class="flex items-center space-x-1.5">
+<span class="font-headline-sm text-body-md font-semibold text-[#F5F7FA] tracking-tight">第 4 卷 · 苍穹之翼</span>
+<span class="bg-[#0A84FF]/20 text-[#60A5FA] text-[10px] px-1.5 py-0.5 rounded-full font-label-sm font-medium leading-none">RTL 自动</span>
+</div>
+<span class="font-caption text-caption text-[#9CA3AF] tracking-normal mt-0.5">星穹回响 · CBZ 归档</span>
+</div>
+<!-- Quick Action Utilities -->
+<div class="flex items-center space-x-2">
+<button class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center active:scale-95 transition-transform text-[#F5F7FA]">
+<span class="material-symbols-outlined text-[19px]">bookmark</span>
+</button>
+<button class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center active:scale-95 transition-transform text-[#F5F7FA]">
+<span class="material-symbols-outlined text-[19px]">document_scanner</span>
+</button>
+<button class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center active:scale-95 transition-transform text-[#F5F7FA]">
+<span class="material-symbols-outlined text-[19px]">lock</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Interactive Manga Reading Canvas (Tap Target) -->
+<div class="relative w-full h-full flex items-center justify-center bg-black cursor-pointer overflow-hidden pb-44" id="hud-tap-target">
+<!-- Clean Crisp Monochrome Mecha Manga Panel (Full Canvas Fit, uncropped speech/lines) -->
+<img class="w-full h-full object-contain pointer-events-none select-none max-h-[724px]" data-alt="A masterwork Japanese black and white manga double-page spread featuring an intricate sci-fi mecha launching into outer space through massive atmospheric energy shields. Detailed monochrome cross-hatching, crisp ink lines, authentic screentone textures, and dynamic manga speech balloons framing an intense orbital battle scene. Pristine high-contrast manga artwork on pure OLED black." id="manga-canvas-image" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCBMwTblQGj01iSVg86QnIg65wx5pApwUL_3gpfHmTdLb0ZvQ1Z6p3ciP0rflw2IbFAkMGTmXgFoBHDrSfGJw5y2Zef-r13YjsZcRWlVB6steJIs83WisaP4aKv8VtSmv75oSkbGeIckVuoYwhbcM5xrisN4Rhmi3_zd9jNikC_8XYe8nZg-CulFOfAsZ3HyaYiWTCXQ8NScmJ6DIx_K2t-iRKorH2z4pAskHK4Xac"/>
+<!-- Subtle On-Device Neural Upscale Watermark Indicator -->
+<div class="absolute top-24 left-4 z-10 flex items-center space-x-1.5 bg-[#1C1E24]/60 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/5 pointer-events-none">
+<span class="w-1.5 h-1.5 rounded-full bg-[#8B5CF6] animate-pulse"></span>
+<span class="text-[10px] font-label-sm text-purple-200 tracking-wider">REAL-CUGAN 2× HD</span>
+</div>
+<!-- Floating Canvas A/B Compare Pill -->
+<button class="absolute bottom-[355px] right-4 z-20 bg-[#1C1E24]/80 backdrop-blur-md border border-white/10 px-3 py-1.5 rounded-full flex items-center space-x-1.5 shadow-lg active:scale-95 transition-transform hover:bg-[#1C1E24]/90" id="compare-btn" onclick="event.stopPropagation()">
+<span class="material-symbols-outlined text-[14px] text-purple-400">compare</span>
+<span class="text-[11px] text-[#D1D5DB] font-medium tracking-tight">长按画面对比原图</span>
+</button>
+</div>
+<!-- Bottom Drawer & Dock Group -->
+<div class="fixed bottom-0 inset-x-0 z-30 flex flex-col justify-end transition-all duration-300" id="bottom-hud">
+<!-- Expanded Compact Dark Frosted '端侧 AI 超分' Drawer -->
+<div class="rounded-t-[24px] bg-[rgba(28,30,36,0.92)] backdrop-blur-2xl border-t border-white/10 shadow-2xl px-5 pt-3 pb-3 flex flex-col gap-2.5" id="drawer-panel">
+<!-- Drawer Drag Pill -->
+<div class="w-9 h-1 rounded-full bg-white/20 mx-auto"></div>
+<!-- Drawer Header -->
+<div class="flex items-center justify-between pb-1">
+<div class="flex items-center space-x-2">
+<span class="material-symbols-outlined text-purple-400 text-[20px]" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+<span class="font-headline-sm text-body-md font-semibold text-[#F5F7FA] tracking-tight">端侧 AI 超分</span>
+<span class="bg-[#6C5CE7]/20 border border-[#6C5CE7]/30 text-[#C4B5FD] text-[10px] px-2 py-0.5 rounded-full font-label-sm font-medium flex items-center gap-1">
+<span class="w-1 h-1 rounded-full bg-[#A78BFA]"></span>
+            Core ML · 本地免费
+          </span>
+</div>
+<button class="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-[#9CA3AF] active:bg-white/10 transition-colors" id="drawer-minimize">
+<span class="material-symbols-outlined text-[18px]">expand_more</span>
+</button>
+</div>
+<!-- Row 1: Master Switch (Real-CUGAN) -->
+<div class="bg-white/[0.03] border border-white/5 rounded-xl p-3 flex items-center justify-between">
+<div class="flex flex-col">
+<span class="text-[13px] font-medium text-[#F5F7FA] tracking-tight">开启 Real-CUGAN 超分降噪</span>
+<span class="text-[11px] text-[#9CA3AF] tracking-normal mt-0.5">离线运行 · 零流量消耗 · 保障隐私</span>
+</div>
+<!-- iOS Purple Switch (Active) -->
+<label class="relative inline-flex items-center cursor-pointer select-none">
+<input checked="" class="sr-only peer" id="upscale-toggle" type="checkbox"/>
+<div class="w-11 h-6 bg-[#2D3039] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#7C3AED] shadow-inner"></div>
+</label>
+</div>
+<!-- Row 2: 3-Segment Intensity Control -->
+<div class="bg-[#121316] p-1 rounded-xl flex items-center gap-1 border border-white/5">
+<button class="flex-1 py-1.5 text-center text-xs text-[#9CA3AF] rounded-lg transition-colors font-medium active:bg-white/5" onclick="selectIntensity(this)">轻度</button>
+<button class="flex-1 py-1.5 text-center text-xs font-semibold text-white bg-[#7C3AED] shadow-sm rounded-lg border border-purple-400/40 transition-all" onclick="selectIntensity(this)">标准</button>
+<button class="flex-1 py-1.5 text-center text-xs text-[#9CA3AF] rounded-lg transition-colors font-medium active:bg-white/5" onclick="selectIntensity(this)">强力</button>
+</div>
+<!-- Row 3: Screentone Preservation Toggle -->
+<div class="bg-white/[0.03] border border-white/5 rounded-xl p-3 flex items-center justify-between">
+<div class="flex flex-col pr-2">
+<span class="text-[13px] font-medium text-[#F5F7FA] tracking-tight">保留漫画网点（仅增强不放大）</span>
+<span class="text-[11px] text-[#9CA3AF] tracking-normal mt-0.5 line-clamp-1">避免强降噪抹掉黑白日漫独有的网点与质感</span>
+</div>
+<!-- iOS Purple Switch (Active) -->
+<label class="relative inline-flex items-center cursor-pointer select-none shrink-0">
+<input checked="" class="sr-only peer" type="checkbox"/>
+<div class="w-11 h-6 bg-[#2D3039] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#7C3AED] shadow-inner"></div>
+</label>
+</div>
+</div>
+<!-- Dark Frosted 5-Icon Bottom Dock Bar -->
+<nav class="bg-[rgba(28,30,36,0.95)] backdrop-blur-2xl border-t border-white/10 px-4 pt-2 pb-6 flex flex-col items-center">
+<div class="w-full flex items-center justify-around">
+<!-- Item 1 -->
+<button class="flex flex-col items-center space-y-1 text-[#9CA3AF] active:text-white transition-colors group">
+<span class="material-symbols-outlined text-[22px]">menu_book</span>
+<span class="text-[10px] font-label-sm font-normal">阅读模式</span>
+</button>
+<!-- Item 2 -->
+<button class="flex flex-col items-center space-y-1 text-[#9CA3AF] active:text-white transition-colors group">
+<span class="material-symbols-outlined text-[22px]">crop</span>
+<span class="text-[10px] font-label-sm font-normal">去白边</span>
+</button>
+<!-- Item 3: Active AI 超分 -->
+<button class="flex flex-col items-center space-y-0.5 text-purple-400 relative">
+<span class="material-symbols-outlined text-[23px]" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+<span class="text-[10px] font-label-sm font-semibold tracking-tight">AI 超分</span>
+<!-- Tiny Glowing Purple Indicator -->
+<span class="w-1.5 h-1.5 rounded-full bg-[#8B5CF6] shadow-[0_0_8px_#8B5CF6]"></span>
+</button>
+<!-- Item 4 -->
+<button class="flex flex-col items-center space-y-1 text-[#9CA3AF] active:text-white transition-colors group">
+<span class="material-symbols-outlined text-[22px]">sync</span>
+<span class="text-[10px] font-label-sm font-normal">自动滚动</span>
+</button>
+<!-- Item 5 -->
+<button class="flex flex-col items-center space-y-1 text-[#9CA3AF] active:text-white transition-colors group">
+<span class="material-symbols-outlined text-[22px]">tune</span>
+<span class="text-[10px] font-label-sm font-normal">更多设置</span>
+</button>
+</div>
+<!-- iOS Home Indicator -->
+<div class="w-[134px] h-[5px] rounded-full bg-white/20 mt-3"></div>
+</nav>
+</div>
+<!-- Micro-interactions: Long-press A/B Compare and Segment Toggle -->
+<script>
+    // Segmented Intensity Selector
+    function selectIntensity(btn) {
+      const container = btn.parentElement;
+      const buttons = container.querySelectorAll('button');
+      buttons.forEach(b => {
+        b.className = 'flex-1 py-1.5 text-center text-xs text-[#9CA3AF] rounded-lg transition-colors font-medium active:bg-white/5';
+      });
+      btn.className = 'flex-1 py-1.5 text-center text-xs font-semibold text-white bg-[#7C3AED] shadow-sm rounded-lg border border-purple-400/40 transition-all';
+    }
+
+    // A/B Compare button long press simulation
+    const compareBtn = document.getElementById('compare-btn');
+    const mangaImg = document.getElementById('manga-canvas-image');
+    
+    if (compareBtn && mangaImg) {
+      const startCompare = () => {
+        mangaImg.classList.add('blur-[1px]', 'contrast-90');
+        compareBtn.classList.add('scale-95', 'bg-purple-900/40');
+      };
+      const endCompare = () => {
+        mangaImg.classList.remove('blur-[1px]', 'contrast-90');
+        compareBtn.classList.remove('scale-95', 'bg-purple-900/40');
+      };
+
+      compareBtn.addEventListener('mousedown', startCompare);
+      compareBtn.addEventListener('mouseup', endCompare);
+      compareBtn.addEventListener('touchstart', startCompare);
+      compareBtn.addEventListener('touchend', endCompare);
+    }
+  </script>
+</div></main>
+<!-- Interactive Logic for HUD toggles -->
+<script>
+  const hudTarget = document.getElementById('hud-tap-target');
+  const topHud = document.getElementById('top-hud');
+  const bottomHud = document.getElementById('bottom-hud');
+  const drawerPanel = document.getElementById('drawer-panel');
+  const drawerMinimize = document.getElementById('drawer-minimize');
+
+  let hudVisible = true;
+  let drawerExpanded = true;
+
+  // Canvas Tap: Hide / Show HUDs with smooth transitions
+  hudTarget.addEventListener('click', () => {
+    hudVisible = !hudVisible;
+    if (hudVisible) {
+      topHud.classList.remove('-translate-y-full', 'opacity-0');
+      bottomHud.classList.remove('translate-y-full', 'opacity-0');
+    } else {
+      topHud.classList.add('-translate-y-full', 'opacity-0');
+      bottomHud.classList.add('translate-y-full', 'opacity-0');
+    }
+  });
+
+  // Drawer Minimize / Expand
+  drawerMinimize.addEventListener('click', (e) => {
+    e.stopPropagation();
+    drawerExpanded = !drawerExpanded;
+    if (!drawerExpanded) {
+      drawerPanel.classList.add('hidden');
+      drawerMinimize.querySelector('span').innerText = 'expand_less';
+    } else {
+      drawerPanel.classList.remove('hidden');
+      drawerMinimize.querySelector('span').innerText = 'expand_more';
+    }
+  });
+</script>
+</body></html>
