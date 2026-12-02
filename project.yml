@@ -41,6 +41,7 @@ targets:
     dependencies:
       - sdk: libz.tbd
       - package: AMSMB2
+        embed: true
 schemes:
   MangaReader:
     build:

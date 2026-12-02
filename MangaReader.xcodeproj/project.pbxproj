@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0B52E216818A2381DCAA3B83 /* BorderCropDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96285B00693332D2F918EA87 /* BorderCropDetector.swift */; };
+		0C7EC41DF93FBD2BFCF5E490 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 0F4EAF10A2E8927E37CCD45A /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		18F1CE99D05F1712331A36C3 /* WebtoonTileSlicer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C62882453C6E69CA252A8EBA /* WebtoonTileSlicer.swift */; };
 		2A4E0E3EC3E4348E4EAC1310 /* MangaReaderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16AF7D557EE68D9371DE4977 /* MangaReaderApp.swift */; };
 		32CA2CFEB6C486BD002A7180 /* ImageIODecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85FF6AB4C1E54FA1235931E0 /* ImageIODecoder.swift */; };
@@ -52,6 +53,20 @@
 		F87FBEC1F503FBB38FC5D8B2 /* TapZoneResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07582FA5A12A2C26CB907BF3 /* TapZoneResolver.swift */; };
 		FC212A31519FD9AAC2771326 /* BiometricAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3E694B2E67FC8B28BFA1CB /* BiometricAuthService.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		901EB923659996B64A391D06 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				0C7EC41DF93FBD2BFCF5E490 /* AMSMB2 in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		0276351C8A2E840A5E312DB5 /* ComicInfoParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicInfoParser.swift; sourceTree = "<group>"; };
@@ -341,6 +356,7 @@
 				64068BCDC8A943C38420BED7 /* Sources */,
 				6145EED887C2818BC7AF558C /* Resources */,
 				C5003E297A80AEE33F1FD0A9 /* Frameworks */,
+				901EB923659996B64A391D06 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
