@@ -50,8 +50,8 @@ public final class ComicVolume {
         self.remotePath = remotePath
         self.remoteSourceID = remoteSourceID
         self.localCachePath = localCachePath
-        self.totalPages = max(1, totalPages)
-        self.currentPage = min(max(1, currentPage), max(1, totalPages))
+        self.totalPages = max(0, totalPages)
+        self.currentPage = totalPages > 0 ? min(max(1, currentPage), totalPages) : 1
         self.isRead = isRead
         self.coverOffset = coverOffset
         self.autoDetectedRTL = autoDetectedRTL

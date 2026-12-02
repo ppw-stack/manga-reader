@@ -13,6 +13,9 @@ struct ComicDetailView: View {
     @State private var selectedVolumeIDs: Set<UUID> = []
     @State private var showCollectionSheet = false
     @State private var newCollectionName = ""
+    @State private var volumeDownloadProgress: [UUID: Double] = [:]
+    @State private var batchDownloadTask: Task<Void, Never>?
+    @State private var downloadStatusBanner: String?
 
     private var displayedVolumes: [ComicVolume] {
         let sorted = series.sortedVolumes
@@ -25,6 +28,34 @@ struct ComicDetailView: View {
                 heroHeader
                 primaryActionBar
                     .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
+                if let downloadStatusBanner {
+                    HStack(spacing: 8) {
+                        if batchDownloadTask != nil || !volumeDownloadProgress.isEmpty {
+                            ProgressView().scaleEffect(0.8)
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(ThemeTokens.statusSuccess)
+                        }
+                        Text(downloadStatusBanner)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(ThemeTokens.textPrimary)
+                        Spacer()
+                        if batchDownloadTask != nil {
+                            Button("取消") {
+                                batchDownloadTask?.cancel()
+                                batchDownloadTask = nil
+                                volumeDownloadProgress.removeAll()
+                                self.downloadStatusBanner = "已取消离线缓存"
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.red)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .lightSurfaceCard(cornerRadius: 12)
+                    .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
+                }
                 summaryCard
                     .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
                 volumesSection
@@ -34,6 +65,9 @@ struct ComicDetailView: View {
         }
         .background(ThemeTokens.canvasBase.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await RemoteLibraryScanner.shared.indexMissingPageCounts(for: series, context: modelContext)
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -165,17 +199,21 @@ struct ComicDetailView: View {
             }
 
             Button {
-                for vol in series.volumes where vol.localCachePath == nil {
-                    vol.localCachePath = "/cache/\(vol.id.uuidString).\(vol.fileFormat.lowercased())"
-                }
-                try? modelContext.save()
+                startBatchDownload()
             } label: {
-                Image(systemName: "arrow.down.circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(ThemeTokens.textPrimary)
-                    .frame(width: 46, height: 46)
-                    .lightSurfaceCard(cornerRadius: 23)
+                Group {
+                    if batchDownloadTask != nil {
+                        ProgressView().tint(ThemeTokens.accentPrimary)
+                    } else {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 20))
+                            .foregroundStyle(ThemeTokens.textPrimary)
+                    }
+                }
+                .frame(width: 46, height: 46)
+                .lightSurfaceCard(cornerRadius: 23)
             }
+            .disabled(batchDownloadTask != nil)
             .accessibilityLabel("离线缓存全部卷")
 
             Button {
@@ -299,7 +337,8 @@ struct ComicDetailView: View {
                         .lineLimit(1)
 
                     HStack(spacing: 6) {
-                        Text("\(volume.totalPages) 页 · \(volume.formattedFileSize) · \(volume.fileFormat)")
+                        let pageLabel = volume.totalPages > 1 ? "\(volume.totalPages) 页" : "解析页数中"
+                        Text("\(pageLabel) · \(volume.formattedFileSize) · \(volume.fileFormat)")
                             .font(.system(size: 12))
                             .monospacedDigit()
                             .foregroundStyle(ThemeTokens.textSecondary)
@@ -326,7 +365,23 @@ struct ComicDetailView: View {
                     )
                 }
 
-                VolumeCacheStatusIcon(state: volume.cacheState)
+                if let progress = volumeDownloadProgress[volume.id] {
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.system(size: 11, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeTokens.accentPrimary)
+                        .frame(width: 34, alignment: .trailing)
+                } else if volume.cacheState == .cachedLocally {
+                    VolumeCacheStatusIcon(state: .cachedLocally)
+                } else {
+                    Button {
+                        downloadSingleVolume(volume)
+                    } label: {
+                        VolumeCacheStatusIcon(state: volume.cacheState)
+                            .padding(4)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -344,12 +399,139 @@ struct ComicDetailView: View {
 
             if volume.localCachePath != nil {
                 Button(role: .destructive) {
+                    if let path = volume.localCachePath, !path.hasPrefix("bundle://") {
+                        try? FileManager.default.removeItem(atPath: path)
+                    }
                     volume.localCachePath = nil
                     try? modelContext.save()
                 } label: {
                     Label("清理本卷缓存", systemImage: "trash")
                 }
             }
+        }
+    }
+
+    // MARK: - 真实单卷与批量离线下载
+
+    private func startBatchDownload() {
+        let targets: [ComicVolume]
+        if isBatchManaging && !selectedVolumeIDs.isEmpty {
+            targets = series.sortedVolumes.filter { selectedVolumeIDs.contains($0.id) && $0.cacheState != .cachedLocally }
+        } else {
+            targets = series.sortedVolumes.filter { $0.cacheState != .cachedLocally }
+        }
+
+        guard !targets.isEmpty else {
+            downloadStatusBanner = "所有分卷均已离线缓存"
+            return
+        }
+
+        batchDownloadTask = Task {
+            var completed = 0
+            for vol in targets {
+                if Task.isCancelled { break }
+                await MainActor.run {
+                    downloadStatusBanner = "正在缓存 (\(completed + 1)/\(targets.count))：\(vol.title)"
+                }
+                let ok = await performVolumeDownload(vol)
+                if ok { completed += 1 }
+            }
+            await MainActor.run {
+                batchDownloadTask = nil
+                downloadStatusBanner = "离线缓存完成：成功 \(completed) / \(targets.count) 卷"
+            }
+        }
+    }
+
+    private func downloadSingleVolume(_ volume: ComicVolume) {
+        guard volumeDownloadProgress[volume.id] == nil else { return }
+        Task {
+            await MainActor.run {
+                downloadStatusBanner = "正在缓存：\(volume.title)"
+            }
+            let ok = await performVolumeDownload(volume)
+            await MainActor.run {
+                downloadStatusBanner = ok ? "已离线缓存：\(volume.title)" : "缓存失败：\(volume.title)"
+            }
+        }
+    }
+
+    @discardableResult
+    private func performVolumeDownload(_ volume: ComicVolume) async -> Bool {
+        guard let remoteStr = volume.remotePath else { return false }
+        let volID = volume.id
+
+        // 解析凭证
+        var username: String?
+        var password: String?
+        if let srcID = volume.remoteSourceID ?? series.remoteSourceID {
+            let desc = FetchDescriptor<RemoteSource>(predicate: #Predicate { $0.id == srcID })
+            username = (try? modelContext.fetch(desc))?.first?.username
+            password = KeychainService.shared.loadSecret(forAccount: srcID.uuidString)
+        }
+
+        StorageManager.shared.ensureDirectoriesExist()
+        let safeExt = volume.fileFormat.lowercased()
+        let safeTitle = volume.title.replacingOccurrences(of: "/", with: "_")
+        let destURL = StorageManager.shared.localComicsDirectory.appendingPathComponent("\(safeTitle)_\(volID.uuidString.prefix(6)).\(safeExt)")
+
+        await MainActor.run { volumeDownloadProgress[volID] = 0.01 }
+
+        do {
+            if remoteStr.lowercased().hasPrefix("smb://") {
+                try await SMBClient().downloadFile(
+                    urlString: remoteStr,
+                    username: username,
+                    password: password,
+                    to: destURL,
+                    onProgress: { ratio in
+                        Task { @MainActor in volumeDownloadProgress[volID] = ratio }
+                    }
+                )
+            } else if let httpURL = URL(string: remoteStr) {
+                let authHeader: String? = (username != nil && password != nil)
+                    ? WebDAVClient.makeBasicAuthHeader(username: username!, password: password!)
+                    : nil
+                let downloaded = try await DownloadManager.shared.download(
+                    from: httpURL,
+                    suggestedFilename: destURL.lastPathComponent,
+                    authHeader: authHeader,
+                    toTemporaryCache: false,
+                    onProgress: { ratio in
+                        Task { @MainActor in volumeDownloadProgress[volID] = ratio }
+                    }
+                )
+                if downloaded != destURL {
+                    try? FileManager.default.removeItem(at: destURL)
+                    try? FileManager.default.moveItem(at: downloaded, to: destURL)
+                }
+            } else {
+                await MainActor.run { volumeDownloadProgress.removeValue(forKey: volID) }
+                return false
+            }
+
+            // 下载后顺带刷新真实页数
+            var resolvedPages = volume.totalPages
+            if let reader = try? ZipArchiveReader(url: destURL), reader.pageCount > 0 {
+                resolvedPages = reader.pageCount
+            } else if let reader = try? PDFArchiveReader(url: destURL), reader.pageCount > 0 {
+                resolvedPages = reader.pageCount
+            } else if let reader = try? RarArchiveReader(url: destURL), reader.pageCount > 0 {
+                resolvedPages = reader.pageCount
+            }
+
+            await MainActor.run {
+                volume.localCachePath = destURL.path
+                if resolvedPages > 0 { volume.totalPages = resolvedPages }
+                try? modelContext.save()
+                volumeDownloadProgress.removeValue(forKey: volID)
+            }
+            return true
+        } catch {
+            await MainActor.run {
+                volumeDownloadProgress.removeValue(forKey: volID)
+            }
+            return false
         }
     }
 }

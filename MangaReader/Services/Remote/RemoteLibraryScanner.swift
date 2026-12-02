@@ -251,7 +251,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                     remotePath: file.urlString,
                     remoteSourceID: sourceID,
                     localCachePath: nil,
-                    totalPages: 1,
+                    totalPages: 0,
                     currentPage: 1,
                     isRead: false,
                     series: series
@@ -357,6 +357,93 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
         }
 
         return collected
+    }
+
+    /// 为指定系列中尚未解析页数的所有远端 CBZ/ZIP 卷并发补齐真实页数（每个文件仅拉取末尾 64KB Central Directory）
+    @MainActor
+    public func indexMissingPageCounts(for series: ComicSeries, context: ModelContext) async {
+        guard let sourceID = series.remoteSourceID else { return }
+        let srcDesc = FetchDescriptor<RemoteSource>(predicate: #Predicate { $0.id == sourceID })
+        guard let source = (try? context.fetch(srcDesc))?.first else { return }
+        let proto = source.protocolType
+        guard proto == .smb || proto == .webdav else { return }
+
+        let username = source.username
+        let password = KeychainService.shared.loadSecret(forAccount: sourceID.uuidString)
+
+        struct PageCountJob: Sendable {
+            let volumeID: UUID
+            let remotePath: String
+        }
+
+        let jobs: [PageCountJob] = series.sortedVolumes.compactMap { vol in
+            guard vol.totalPages <= 1,
+                  let remotePath = vol.remotePath,
+                  vol.fileFormat == "CBZ" || vol.fileFormat == "ZIP" else {
+                return nil
+            }
+            return PageCountJob(volumeID: vol.id, remotePath: remotePath)
+        }
+        guard !jobs.isEmpty else { return }
+
+        // 每次 2 路并发读取 Central Directory，极轻量
+        var idx = 0
+        while idx < jobs.count {
+            let batch = Array(jobs[idx..<min(idx + 2, jobs.count)])
+            idx += 2
+
+            await withTaskGroup(of: (UUID, Int)?.self) { group in
+                for job in batch {
+                    group.addTask {
+                        let count = await Self.fetchRemotePageCount(
+                            protocolType: proto,
+                            remotePath: job.remotePath,
+                            username: username,
+                            password: password
+                        )
+                        return count.map { (job.volumeID, $0) }
+                    }
+                }
+                for await res in group {
+                    guard let (volID, count) = res, count > 0 else { continue }
+                    let vDesc = FetchDescriptor<ComicVolume>(predicate: #Predicate { $0.id == volID })
+                    if let v = (try? context.fetch(vDesc))?.first {
+                        v.totalPages = count
+                    }
+                }
+            }
+            try? context.save()
+        }
+    }
+
+    private static func fetchRemotePageCount(
+        protocolType: SourceProtocol,
+        remotePath: String,
+        username: String?,
+        password: String?
+    ) async -> Int? {
+        do {
+            switch protocolType {
+            case .smb:
+                let reader = try await SMBZipArchiveReader.open(
+                    urlString: remotePath,
+                    username: username,
+                    password: password
+                )
+                return reader.pageCount
+            case .webdav:
+                guard let url = URL(string: remotePath) else { return nil }
+                let auth: String? = (username != nil && password != nil)
+                    ? WebDAVClient.makeBasicAuthHeader(username: username!, password: password!)
+                    : nil
+                let reader = try await RemoteZipArchiveReader.open(url: url, authHeader: auth)
+                return reader.pageCount
+            default:
+                return nil
+            }
+        } catch {
+            return nil
+        }
     }
 
     // MARK: - 后台 2 路并发提取封面缩略图与 ComicInfo.xml

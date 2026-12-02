@@ -430,7 +430,12 @@ struct ImmersiveReaderView: View {
         if let cg = decodedPages[pageNumber] {
             return UIImage(cgImage: cg)
         }
-        return ComicCoverView.loadUIImage(from: volume.series?.coverCachePath)
+        let key = "\(volume.id.uuidString)_\(max(0, pageNumber - 1))"
+        if let cached = preloadCache.image(forKey: key) {
+            return UIImage(cgImage: cached)
+        }
+        // 严禁在异步加载第 N 页时回退展示封面/第 1 页，避免翻页闪屏
+        return nil
     }
     #endif
 
@@ -957,7 +962,7 @@ struct ImmersiveReaderView: View {
         }
         triggerSuperResolutionForVisiblePages()
 
-        // 后台预加载 [-1, +3] 窗口
+        // 后台预加载 [-1, +3] 窗口（覆盖本地 ZIP、SMB、WebDAV）
         let idx = max(0, volume.currentPage - 1)
         if let reader = zipReader {
             preloadCache.preloadWindow(
@@ -969,6 +974,48 @@ struct ImmersiveReaderView: View {
                     return ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
                 }
             )
+        } else if let smb = smbZipReader {
+            let indices = PagePreloadCache.preloadIndices(around: idx, totalPages: smb.pageCount)
+            let volID = volume.id.uuidString
+            let autoCrop = settings.autoCropBorders
+            let tolerance = settings.cropTolerance
+            Task.detached(priority: .utility) {
+                for pageIdx in indices {
+                    let key = "\(volID)_\(pageIdx)"
+                    if preloadCache.image(forKey: key) != nil { continue }
+                    if let data = try? await smb.readImageData(at: pageIdx),
+                       let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
+                        let processed = autoCrop ? BorderCropDetector.cropBorders(from: cg, tolerance: tolerance) : cg
+                        preloadCache.store(processed, forKey: key)
+                        await MainActor.run {
+                            if decodedPages[pageIdx + 1] == nil {
+                                decodedPages[pageIdx + 1] = processed
+                            }
+                        }
+                    }
+                }
+            }
+        } else if let remote = remoteZipReader {
+            let indices = PagePreloadCache.preloadIndices(around: idx, totalPages: remote.pageCount)
+            let volID = volume.id.uuidString
+            let autoCrop = settings.autoCropBorders
+            let tolerance = settings.cropTolerance
+            Task.detached(priority: .utility) {
+                for pageIdx in indices {
+                    let key = "\(volID)_\(pageIdx)"
+                    if preloadCache.image(forKey: key) != nil { continue }
+                    if let data = try? await remote.readImageData(at: pageIdx),
+                       let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
+                        let processed = autoCrop ? BorderCropDetector.cropBorders(from: cg, tolerance: tolerance) : cg
+                        preloadCache.store(processed, forKey: key)
+                        await MainActor.run {
+                            if decodedPages[pageIdx + 1] == nil {
+                                decodedPages[pageIdx + 1] = processed
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
