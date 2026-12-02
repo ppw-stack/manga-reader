@@ -1,0 +1,293 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport">
+<meta content="mobile_blank" name="shell-type">
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<style>
+    @layer base {
+      html, body {
+        width: 100vw;
+        min-height: 100vh;
+        margin: 0;
+        padding: 0;
+        background-color: #F2F2F7;
+        color: #111827;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        overscroll-behavior-y: none;
+      }
+      .pb-safe {
+        padding-bottom: env(safe-area-inset-bottom, 16px);
+      }
+      .pt-safe {
+        padding-top: env(safe-area-inset-top, 44px);
+      }
+    }
+    ::-webkit-scrollbar {
+      display: none;
+    }
+  </style>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            "background": "#F2F2F7",
+            "canvas-base": "#F2F2F7",
+            "surface": "#F2F2F7",
+            "surface-card": "#FFFFFF",
+            "border-subtle": "#E5E7EB",
+            "text-primary": "#111827",
+            "text-secondary": "#4B5563",
+            "text-muted": "#8E8E93",
+            "ios-blue": "#007AFF",
+            "primary": "#007AFF",
+            "primary-container": "#007AFF",
+            "on-primary-container": "#FFFFFF",
+            "on-surface": "#111827",
+          },
+          fontFamily: {
+            "headline-lg": ["Inter", "sans-serif"],
+            "headline-md": ["Inter", "sans-serif"],
+            "headline-sm": ["Inter", "sans-serif"],
+            "body-lg": ["Inter", "sans-serif"],
+            "body-md": ["Inter", "sans-serif"],
+            "body-sm": ["Inter", "sans-serif"],
+            "label-md": ["Inter", "sans-serif"],
+            "label-sm": ["Inter", "sans-serif"],
+            "caption-numeric": ["Inter", "sans-serif"]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+</head>
+<body class="bg-[#F2F2F7] text-[#111827] select-none relative min-h-screen w-full antialiased selection:bg-[#007AFF]/20 selection:text-[#007AFF]">
+<main class="flex flex-col relative w-full min-h-screen bg-[#F2F2F7] pb-safe" id="reader-root">
+<div class="flex flex-col w-full text-text-primary">
+<!-- Top Section: Ambient Header with iOS Light Mask -->
+<div class="relative w-full overflow-hidden bg-white/70">
+<!-- Blurred Ambient Cover Backdrop with Subtle Pastel Reflection -->
+<div class="absolute inset-0 w-full h-80 bg-cover bg-center scale-125 blur-3xl opacity-20 pointer-events-none" data-alt="Atmospheric sci-fi mystery manga cover art featuring a lone astronaut standing before a colossal glowing orbital ring in deep space, monochrome ink linework with subtle cobalt blue and violet cosmic reflections, dramatic chiaroscuro lighting, dark obsidian background, gallery-grade Japanese manga illustration style." style="background-image: url(&quot;https://lh3.googleusercontent.com/aida-public/AB6AXuCquQ93YSw3huy5IBI44zijw3BK7BC9-H0I64KnV9_Bj0AXseAzJ54cE49xMK5HURqW_ORIJFm9GmdUwdBL4rT-2yJJTVhC7q2cDGXFGEZSbHgU5X7BjrbJOrmkkWo0caLTdJQhh68gulJ_J_epC8W4PBvwhJh_D0vBSXZiWSzMwhUFSuXwEWTR9EiEGox0HoUD72GJ8OxMwZmnc16O1j5RFg_l7yolfIDeGjD4rYE&quot;);"></div>
+<!-- Smooth Gradient Fade into #F2F2F7 -->
+<div class="absolute inset-0 bg-gradient-to-b from-white/40 via-white/80 to-[#F2F2F7] pointer-events-none"></div>
+<!-- Transparent Top Navigation Bar (pt-safe for iOS notch) -->
+<div class="relative z-10 flex items-center justify-between px-4 pt-11 pb-2">
+<button aria-label="返回" class="w-9 h-9 rounded-full bg-white/90 backdrop-blur-md border border-[#E5E7EB]/80 shadow-xs flex items-center justify-center text-[#111827] active:scale-95 transition-transform" type="button">
+<span class="material-symbols-outlined text-[20px]">chevron_left</span>
+</button>
+<button aria-label="更多选项" class="w-9 h-9 rounded-full bg-white/90 backdrop-blur-md border border-[#E5E7EB]/80 shadow-xs flex items-center justify-center text-[#111827] active:scale-95 transition-transform" type="button">
+<span class="material-symbols-outlined text-[20px]">more_horiz</span>
+</button>
+</div>
+<!-- Hero Layout: 2:3 Cover + Metadata -->
+<div class="relative z-10 flex items-start gap-4 px-4 pt-2 pb-5">
+<!-- 2:3 Manga Cover with subtle shadow and border -->
+<div class="relative w-28 shrink-0 aspect-[2/3] rounded-xl overflow-hidden shadow-[0_4px_16px_rgba(0,0,0,0.1)] bg-white ring-1 ring-black/5">
+<img class="w-full h-full object-cover" data-alt="High-contrast sci-fi mystery manga cover illustration titled Star Dome Echoes, featuring a young deep-space observer in a sleek EVA suit looking up at a fractured celestial ring, crisp Japanese monochrome ink art with subtle cobalt blue highlights, gallery quality." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBTU3waXzme5NtFCQEZ7u1KCHbHUOz0dldxOsoTsdZPtfWGkJaoMfp6tCE7t-Y5y4fc-FbalgEvyXYjzao0FI5BMWoPOljiCe0EzKlb1bjIPrHsG2rHyGL2huGC5XuLYsR-PKwXNCOdleG4F5eozELvpvB7AF47uiMRPRkzZQJsUADZZ4S1i6w5NmO6MVncg-qksv_26Vcj_oZxuTF6g5pNQZvbISppAJFsBhhZG4Y">
+<div class="absolute inset-0 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)] rounded-xl pointer-events-none"></div>
+</div>
+<!-- Right Metadata Stack -->
+<div class="flex flex-col min-w-0 flex-1 pt-0.5">
+<h1 class="text-[18px] font-bold text-[#111827] leading-tight line-clamp-2">
+  星穹回响：深空观测者档案
+</h1>
+<p class="text-[13px] text-[#4B5563] mt-1 font-medium">
+  作者：星野葵
+</p>
+<!-- ComicInfo.xml Metadata Pills -->
+<div class="flex flex-wrap items-center gap-1.5 mt-2.5">
+<span class="inline-flex items-center h-6 px-2.5 rounded-full bg-[#EBF5FF] border border-[#BFDBFE]/60 text-[#007AFF] text-[11px] font-medium">
+  日漫右翻 RTL
+</span>
+<span class="inline-flex items-center h-6 px-2.5 rounded-full bg-[#F1F3FF] border border-[#E5E7EB] text-[#4B5563] text-[11px] font-medium">
+  CBZ
+</span>
+<span class="inline-flex items-center h-6 px-2.5 rounded-full bg-[#F1F3FF] border border-[#E5E7EB] text-[#4B5563] text-[11px] font-medium tabular-nums">
+  连载中 · 12 卷
+</span>
+</div>
+<!-- Subtle Source Tag -->
+<div class="flex items-center gap-1.5 mt-2.5 text-[#6B7280]">
+<span class="material-symbols-outlined text-[15px] text-[#007AFF]">dns</span>
+<span class="text-[12px] truncate">来自：家庭 NAS · 流式直读</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Primary Action Bar -->
+<div class="px-4 mt-2 flex items-center gap-2.5">
+<button class="flex-1 h-11 rounded-full bg-[#007AFF] text-white flex items-center justify-center gap-2 px-4 text-[15px] font-semibold shadow-sm hover:bg-blue-600 active:scale-[0.98] transition-transform" type="button">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &quot;FILL&quot; 1;">menu_book</span>
+<span class="truncate tabular-nums">继续阅读 · 第 4 卷 (P.42)</span>
+</button>
+<button aria-label="离线缓存" class="w-11 h-11 shrink-0 rounded-full bg-white border border-[#E5E7EB] text-[#374151] shadow-xs flex items-center justify-center hover:bg-gray-50 active:scale-95 transition-transform" id="btn-cache-all" type="button">
+<span class="material-symbols-outlined text-[20px]">download</span>
+</button>
+<button aria-label="加入合集" class="w-11 h-11 shrink-0 rounded-full bg-white border border-[#E5E7EB] text-[#374151] shadow-xs flex items-center justify-center hover:bg-gray-50 active:scale-95 transition-transform" id="btn-collection" type="button">
+<span class="material-symbols-outlined text-[20px]">create_new_folder</span>
+</button>
+</div>
+<!-- Collapsible Synopsis Section -->
+<div class="px-4 mt-5">
+<div class="bg-white rounded-2xl p-4 border border-[#E5E7EB] shadow-xs">
+<!-- Genre Tags -->
+<div class="flex flex-wrap items-center gap-1.5 mb-2.5">
+<span class="inline-flex items-center h-6 px-2.5 rounded-full bg-[#F1F3FF] border border-[#E5E7EB] text-[#374151] text-[11px] font-medium">
+  科幻
+</span>
+<span class="inline-flex items-center h-6 px-2.5 rounded-full bg-[#F1F3FF] border border-[#E5E7EB] text-[#374151] text-[11px] font-medium">
+  悬疑
+</span>
+<span class="inline-flex items-center h-6 px-2.5 rounded-full bg-[#F1F3FF] border border-[#E5E7EB] text-[#374151] text-[11px] font-medium">
+  黑白日漫
+</span>
+</div>
+<!-- 3-Line Summary with Expand Toggle -->
+<div class="relative">
+<p class="text-[13px] text-[#374151] leading-relaxed line-clamp-3" id="synopsis-text">
+  在近地轨道环带发生“静默坍缩”的第七年，深空观测员零号在废弃的木卫二监听站中，截获了一段来自二十年前的求救脉冲。随着加密档案逐层解封，他发现所有观测站成员的记忆均被植入了同一段虚构坐标，而唯一能印证真相的，只有残留在星穹裂隙深处的旧世代航行日志。
+</p>
+<div class="flex justify-end mt-1.5">
+<button class="text-[13px] font-medium text-[#007AFF] active:opacity-75 transition-opacity" id="btn-synopsis-toggle" type="button">
+  展开
+</button>
+</div>
+</div>
+</div>
+</div>
+<!-- Bottom Section: 卷 / 话列表 -->
+<div class="px-4 mt-6 pb-8">
+<!-- Section Header -->
+<div class="flex items-center justify-between mb-3 px-1">
+<h2 class="text-[17px] font-bold text-[#111827] tracking-tight">
+  卷 / 话列表
+</h2>
+<div class="flex items-center gap-3">
+<button class="inline-flex items-center gap-1 text-[13px] font-medium text-[#007AFF] active:opacity-75 transition-colors" id="btn-sort-toggle" type="button">
+<span class="material-symbols-outlined text-[16px]">swap_vert</span>
+<span id="sort-label">降序</span>
+</button>
+<button class="text-[13px] font-medium text-[#007AFF] active:opacity-75 transition-opacity" type="button">
+  批量管理
+</button>
+</div>
+</div>
+<!-- Volume List -->
+<div class="flex flex-col gap-2.5" id="volume-list">
+<!-- Volume 5 -->
+<div class="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-[#E5E7EB] shadow-xs active:bg-gray-50 transition-colors cursor-pointer">
+<div class="w-11 shrink-0 aspect-[2/3] rounded-md overflow-hidden bg-slate-100 ring-1 ring-black/5 shadow-2xs">
+<img class="w-full h-full object-cover" data-alt="Manga volume 5 cover art showing a fractured orbital station drifting in zero gravity, crisp monochrome ink linework with subtle dark blue shadows." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDA5bPPDYwoz8WuCAbUV2WI5Qp0Pq7mMRcXvfr7qGMOlnDjWkWBxLLwPbZydBPRMFY-TfCUuHCVHc324ZOttsUDk58GGZWhjPJLOFvwZaWxfO8EQ_YGbp00w7LDWK42JJPLDtaTkOctytZeCSrx1GYKHo3MjFZE01TEJXo562jfOtnXE_GizaEHCwKIp5zuS_0VqNjPXDO2CbzHiFlRll9ckeelWBvVq9xxaQV_bVY">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<span class="text-[15px] font-semibold text-[#111827] truncate">第 5 卷 · 轨域裂隙</span>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-[12px] font-caption-numeric text-[#6B7280] tabular-nums">186 页 · 142 MB</span>
+<span class="text-[11px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-[#6B7280]">未读</span>
+</div>
+</div>
+<span class="material-symbols-outlined text-[20px] text-[#9CA3AF] shrink-0 pr-1">cloud_download</span>
+</div>
+<!-- Volume 4 (In Progress) -->
+<div class="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-[#E5E7EB] shadow-xs active:bg-gray-50 transition-colors cursor-pointer">
+<div class="w-11 shrink-0 aspect-[2/3] rounded-md overflow-hidden bg-slate-100 ring-1 ring-black/5 shadow-2xs">
+<img class="w-full h-full object-cover" data-alt="Manga volume 4 cover art depicting an astronaut floating above a vast planetary horizon, stark black and white manga shading with cobalt blue highlights." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDe53ApZEP3NJajt_m35EqbFQHByMhJZZehldxZxc6m_vBErJQb48hAuhxpmVaqoMt5wemZbYWZHJ0280OtO4KL1kvqabmOFyYwbIVwaedkA51sACdgl4qUnB1bFcsEOlgzA0AYgU2X5rYzP3rK2m56QM32rvzMP9OvDIbCrWGGrZZN8kRBnwJLQL2z3msaXcDR1JYvytcjrW_Uca4BhH-mS8_9A1hrqGejV1YxMLE">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<span class="text-[15px] font-semibold text-[#111827] truncate">第 4 卷 · 苍穹之翼</span>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-[12px] font-caption-numeric text-[#6B7280] tabular-nums">192 页 · 158 MB</span>
+<span class="text-[12px] font-semibold font-caption-numeric text-[#007AFF] tabular-nums">68%</span>
+</div>
+</div>
+<span class="material-symbols-outlined text-[20px] text-[#007AFF] shrink-0 pr-1" style="font-variation-settings: &quot;FILL&quot; 1;">check_circle</span>
+</div>
+<!-- Volume 3 (Read) -->
+<div class="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-[#E5E7EB] shadow-xs active:bg-gray-50 transition-colors cursor-pointer">
+<div class="w-11 shrink-0 aspect-[2/3] rounded-md overflow-hidden bg-slate-100 ring-1 ring-black/5 shadow-2xs">
+<img class="w-full h-full object-cover" data-alt="Manga volume 3 cover art showing a long dimly lit sci-fi corridor inside a deep-space listening post, dramatic monochrome ink perspective." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDHabAxWkaWknHGcvrMrJiX-nM_pIAHu2m2jfw4P-DMIP2-OYubI-OwvBqeqTr3UcC_eEuCuYjebEH_79rEVag2FMmX5LzLVbyalli6AED4pV5v7ADNSBZ4MsCk6fNe9b1MX1vckG8IHsg_G5Q6Slu4PCoFlx8Mk2qD6fLRTIxaaJEPV8hYn_dIaMxePpi6Eh_Qy_l_zrL7RpMaInvqlmNuA2iBaHvpNtKTWBz57Ro">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<span class="text-[15px] font-semibold text-[#111827] truncate">第 3 卷 · 寂静回廊</span>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-[12px] font-caption-numeric text-[#6B7280] tabular-nums">178 页 · 134 MB</span>
+<span class="text-[11px] font-medium px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-600">已读</span>
+</div>
+</div>
+<span class="material-symbols-outlined text-[20px] text-[#007AFF] shrink-0 pr-1" style="font-variation-settings: &quot;FILL&quot; 1;">check_circle</span>
+</div>
+<!-- Volume 2 (Read) -->
+<div class="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-[#E5E7EB] shadow-xs active:bg-gray-50 transition-colors cursor-pointer">
+<div class="w-11 shrink-0 aspect-[2/3] rounded-md overflow-hidden bg-slate-100 ring-1 ring-black/5 shadow-2xs">
+<img class="w-full h-full object-cover" data-alt="Manga volume 2 cover art featuring a close-up of a helmet visor reflecting distant starlight and radar telemetry, clean Japanese ink art." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCV5Irzt9od9eVb1NIuL1e9UH4CjQ6JBkZ82TBe4XbXOwh6Mtu_1Nfis5mITqgEyozIme0ETmROdnY2_566xn8fRk0Nx1GtWFci-Jzkjrh3lL2AaugzGs4XZsQ3DmRHJCfPokakfXXaNNeT1xN1rDbqCpRelaz_XMzQWxak62D3T9xEMEz4jF9gDpa_ZQsiqQpl-2nsDXmOsTuUiLF_zEjiMg2d98wKJ-_SrzP6WWw">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<span class="text-[15px] font-semibold text-[#111827] truncate">第 2 卷 · 观测者</span>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-[12px] font-caption-numeric text-[#6B7280] tabular-nums">184 页 · 140 MB</span>
+<span class="text-[11px] font-medium px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-600">已读</span>
+</div>
+</div>
+<span class="material-symbols-outlined text-[20px] text-[#9CA3AF] shrink-0 pr-1">cloud_download</span>
+</div>
+<!-- Volume 1 (Read) -->
+<div class="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-[#E5E7EB] shadow-xs active:bg-gray-50 transition-colors cursor-pointer">
+<div class="w-11 shrink-0 aspect-[2/3] rounded-md overflow-hidden bg-slate-100 ring-1 ring-black/5 shadow-2xs">
+<img class="w-full h-full object-cover" data-alt="Manga volume 1 cover art showing a solitary figure standing at an airlock hatch overlooking deep space, minimalist monochrome manga style." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBpHo2bLI1Bgo37zPAP_Y2HqnHFJMeBwAVItQoAAnpvO68sAAdcnDLpmhgwGN89RDDfgnzaCUgE0bguLMTHoNqupmz-DA6e2yimaiPkPLoGpkT1zV1yRjJ1JzJ0IC0oiMzw-tObePtr422g5ZN9Hm1HPfmq4TUy4EbKym6swE31Cjhi3a4qhkYP2J4gIoeMgNTNbQuxFmKFXH70ryS9a95YIjD-AnGcQ4-Aq_ZS4yM">
+</div>
+<div class="flex flex-col min-w-0 flex-1">
+<span class="text-[15px] font-semibold text-[#111827] truncate">第 1 卷 · 序曲</span>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-[12px] font-caption-numeric text-[#6B7280] tabular-nums">204 页 · 165 MB</span>
+<span class="text-[11px] font-medium px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-600">已读</span>
+</div>
+</div>
+<span class="material-symbols-outlined text-[20px] text-[#007AFF] shrink-0 pr-1" style="font-variation-settings: &quot;FILL&quot; 1;">check_circle</span>
+</div>
+</div>
+</div>
+</div>
+</main>
+<script>
+  const synopsisText = document.getElementById('synopsis-text');
+  const synopsisToggle = document.getElementById('btn-synopsis-toggle');
+  let synopsisExpanded = false;
+
+  synopsisToggle.addEventListener('click', () => {
+    synopsisExpanded = !synopsisExpanded;
+    if (synopsisExpanded) {
+      synopsisText.classList.remove('line-clamp-3');
+      synopsisToggle.textContent = '收起';
+    } else {
+      synopsisText.classList.add('line-clamp-3');
+      synopsisToggle.textContent = '展开';
+    }
+  });
+
+  const sortToggle = document.getElementById('btn-sort-toggle');
+  const sortLabel = document.getElementById('sort-label');
+  const volumeList = document.getElementById('volume-list');
+  let isDescending = true;
+
+  sortToggle.addEventListener('click', () => {
+    isDescending = !isDescending;
+    sortLabel.textContent = isDescending ? '降序' : '升序';
+    const items = Array.from(volumeList.children);
+    items.reverse().forEach((item) => volumeList.appendChild(item));
+  });
+</script>
+
+
+</body></html>
