@@ -54,6 +54,7 @@ struct ImmersiveReaderView: View {
     @State private var isComparingOriginal = false
     @State private var zoomScale: CGFloat = 1.0
     @State private var decodedPageImage: CGImage?
+    @State private var enhancedPageImage: CGImage?
     @State private var zipReader: ZipArchiveReader?
     @State private var pdfReader: PDFArchiveReader?
 
@@ -194,6 +195,15 @@ struct ImmersiveReaderView: View {
         .onChange(of: settings.cropTolerance) { _, _ in
             if settings.autoCropBorders { loadCurrentPage() }
         }
+        .onChange(of: settings.aiSuperResEnabled) { _, _ in
+            triggerSuperResolutionIfNeeded()
+        }
+        .onChange(of: settings.aiStrength) { _, _ in
+            triggerSuperResolutionIfNeeded()
+        }
+        .onChange(of: settings.preserveScreentone) { _, _ in
+            triggerSuperResolutionIfNeeded()
+        }
     }
 
     // MARK: - 画布
@@ -239,10 +249,29 @@ struct ImmersiveReaderView: View {
     @ViewBuilder
     private func pageGraphic(pageNumber: Int) -> some View {
         #if canImport(UIKit)
-        if let cg = decodedPageImage, pageNumber == volume.currentPage {
-            Image(uiImage: UIImage(cgImage: cg))
+        let activeCG: CGImage? = {
+            guard pageNumber == volume.currentPage else { return nil }
+            if settings.aiSuperResEnabled && !isComparingOriginal, let enhanced = enhancedPageImage {
+                return enhanced
+            }
+            return decodedPageImage
+        }()
+
+        if let cg = activeCG {
+            let uiImg = UIImage(cgImage: cg)
+            #if canImport(VisionKit)
+            if isLiveTextEnabled {
+                LiveTextImageView(image: uiImg, isLiveTextEnabled: true)
+            } else {
+                Image(uiImage: uiImg)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            }
+            #else
+            Image(uiImage: uiImg)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
+            #endif
         } else if let cover = ComicCoverView.loadUIImage(from: volume.series?.coverCachePath) {
             Image(uiImage: cover)
                 .resizable()
@@ -591,6 +620,8 @@ struct ImmersiveReaderView: View {
         } else {
             decodedPageImage = resolvedImage
         }
+        enhancedPageImage = nil
+        triggerSuperResolutionIfNeeded()
 
         if let reader = zipReader {
             preloadCache.preloadWindow(
@@ -602,6 +633,25 @@ struct ImmersiveReaderView: View {
                     return ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
                 }
             )
+        }
+    }
+
+    private func triggerSuperResolutionIfNeeded() {
+        guard settings.aiSuperResEnabled, let baseImage = decodedPageImage else {
+            enhancedPageImage = nil
+            return
+        }
+        let strength = settings.aiStrength
+        let preserve = settings.preserveScreentone
+        Task {
+            let result = await SuperResolutionPipeline.shared.enhance(
+                image: baseImage,
+                strength: strength,
+                preserveScreentone: preserve
+            )
+            await MainActor.run {
+                enhancedPageImage = result
+            }
         }
     }
 }

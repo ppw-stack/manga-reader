@@ -1,0 +1,104 @@
+import XCTest
+import CoreGraphics
+@testable import MangaReaderCore
+
+final class Phase3ServicesTests: XCTestCase {
+
+    // MARK: - 1. 512×512 分块 + Overlap Padding 规划与无缝覆盖 (SPEC §7.5)
+
+    func testTileGridPlannerCoversImageWithoutGaps() {
+        let tiles = TileGridPlanner.planTiles(imageWidth: 1200, imageHeight: 1600, tileSize: 512, overlap: 16)
+        // 宽 1200 -> 3 列 (512, 512, 176)；高 1600 -> 4 行 (512, 512, 512, 64) => 共 12 块
+        XCTAssertEqual(tiles.count, 12)
+
+        let coveredArea = tiles.reduce(0) { $0 + Int($1.validSourceRect.width * $1.validSourceRect.height) }
+        XCTAssertEqual(coveredArea, 1200 * 1600)
+
+        // 中间块必须同时带有四边 Overlap Padding
+        let centerTile = tiles[4] // row 1, col 1 -> valid origin (512, 512)
+        XCTAssertEqual(centerTile.validSourceRect.origin, CGPoint(x: 512, y: 512))
+        XCTAssertEqual(centerTile.paddedSourceRect.origin, CGPoint(x: 496, y: 496))
+        XCTAssertEqual(centerTile.innerValidRect.origin, CGPoint(x: 16, y: 16))
+    }
+
+    // MARK: - 2. 端侧分块超分：1× 保网点增强 vs 2× 超分放大
+
+    func testSuperResolutionPipeline1xAnd2x() async throws {
+        let width = 300
+        let height = 400
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            XCTFail("Failed to create CGContext")
+            return
+        }
+        ctx.setFillColor(CGColor(red: 0.9, green: 0.9, blue: 0.9, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.setFillColor(CGColor(red: 0.1, green: 0.2, blue: 0.4, alpha: 1))
+        ctx.fill(CGRect(x: 60, y: 80, width: 180, height: 240))
+        let source = try XCTUnwrap(ctx.makeImage())
+
+        let pipeline = SuperResolutionPipeline()
+
+        // 保网点模式（1× 增强不放大）
+        let enhanced1x = await pipeline.enhance(image: source, strength: .standard, preserveScreentone: true, tileSize: 200, overlap: 16)
+        XCTAssertEqual(enhanced1x.width, width)
+        XCTAssertEqual(enhanced1x.height, height)
+
+        // 关闭保网点（2× 超分放大）
+        let enhanced2x = await pipeline.enhance(image: source, strength: .strong, preserveScreentone: false, tileSize: 200, overlap: 16)
+        XCTAssertEqual(enhanced2x.width, width * 2)
+        XCTAssertEqual(enhanced2x.height, height * 2)
+    }
+
+    // MARK: - 3. 蓝牙手柄 / 键盘映射（RTL vs LTR + 自定义改键）
+
+    func testReaderInputControllerBindings() {
+        let rtlController = ReaderInputController(bindings: ReaderInputController.defaultBindings(for: .rtl))
+        XCTAssertEqual(rtlController.resolveAction(for: .arrowLeft), .nextPage)
+        XCTAssertEqual(rtlController.resolveAction(for: .arrowRight), .previousPage)
+        XCTAssertEqual(rtlController.resolveAction(for: .gamepadR1), .nextPage)
+
+        let ltrController = ReaderInputController(bindings: ReaderInputController.defaultBindings(for: .ltr))
+        XCTAssertEqual(ltrController.resolveAction(for: .arrowLeft), .previousPage)
+        XCTAssertEqual(ltrController.resolveAction(for: .arrowRight), .nextPage)
+
+        ltrController.bind(.gamepadButtonY, to: .toggleHUD)
+        XCTAssertEqual(ltrController.resolveAction(for: .gamepadButtonY), .toggleHUD)
+    }
+
+    // MARK: - 4. 国内网盘 OpenAPI OAuth2 PKCE + HTTP Range 请求
+
+    func testCloudDriveOAuthPKCEAndRangeRequest() throws {
+        let config = CloudDriveOAuthConfig(
+            provider: .aliyun,
+            clientID: "test-client-id",
+            redirectURI: "mangareader://oauth/aliyun",
+            scope: "user:base,file:all:read"
+        )
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        let authURL = try XCTUnwrap(CloudDriveClient.buildAuthorizationURL(config: config, codeVerifier: verifier))
+        let comps = try XCTUnwrap(URLComponents(url: authURL, resolvingAgainstBaseURL: false))
+        let queryDict = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+
+        XCTAssertEqual(queryDict["client_id"], "test-client-id")
+        XCTAssertEqual(queryDict["code_challenge_method"], "S256")
+        XCTAssertEqual(queryDict["code_challenge"], "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+
+        let client = CloudDriveClient()
+        let req = client.makeStreamingRangeRequest(
+            downloadURL: URL(string: "https://openapi.alipan.com/download/file123")!,
+            range: 1024...2047,
+            accessToken: "token_xyz"
+        )
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer token_xyz")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Range"), "bytes=1024-2047")
+    }
+}
