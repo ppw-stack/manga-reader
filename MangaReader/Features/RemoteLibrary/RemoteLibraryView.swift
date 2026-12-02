@@ -20,6 +20,7 @@ struct RemoteLibraryView: View {
     @State private var isRefreshing = false
     @State private var scanner = RemoteLibraryScanner.shared
     @State private var sourcePendingDelete: RemoteSource?
+    @State private var sourceForFolderManagement: RemoteSource?
 
     private var selfHostedSources: [RemoteSource] { sources.filter { $0.isSelfHosted } }
     private var cloudDriveSources: [RemoteSource] { sources.filter { $0.isCloudDrive } }
@@ -112,6 +113,9 @@ struct RemoteLibraryView: View {
         }
         .sheet(isPresented: $showAddSourceSheet) {
             AddRemoteSourceSheet()
+        }
+        .sheet(item: $sourceForFolderManagement) { source in
+            ManageLibraryFoldersSheet(source: source)
         }
         .alert("删除远程源", isPresented: Binding(
             get: { sourcePendingDelete != nil },
@@ -208,13 +212,19 @@ struct RemoteLibraryView: View {
     private func sourceContextMenu(_ source: RemoteSource) -> some View {
         if !source.libraryFolders.isEmpty {
             Button {
+                sourceForFolderManagement = source
+            } label: {
+                Label("管理已绑定书库目录 (\(source.libraryFolders.count))", systemImage: "folder.badge.gearshape")
+            }
+
+            Button {
                 Task {
                     for folder in source.libraryFolders {
                         _ = await scanner.scanFolder(source: source, folderURL: folder, context: modelContext)
                     }
                 }
             } label: {
-                Label("扫描已绑定书库目录 (\(source.libraryFolders.count))", systemImage: "arrow.triangle.2.circlepath")
+                Label("立即扫描所有已绑定目录", systemImage: "arrow.triangle.2.circlepath")
             }
         }
 
@@ -285,12 +295,17 @@ struct RemoteLibraryView: View {
                 if !source.capabilities.isEmpty || !source.libraryFolders.isEmpty {
                     HStack(spacing: 6) {
                         if !source.libraryFolders.isEmpty {
-                            PillBadge(
-                                text: "\(source.libraryFolders.count) 个书库目录",
-                                foreground: ThemeTokens.statusSuccess,
-                                background: ThemeTokens.statusSuccess.opacity(0.14),
-                                icon: "books.vertical"
-                            )
+                            Button {
+                                sourceForFolderManagement = source
+                            } label: {
+                                PillBadge(
+                                    text: "管理 \(source.libraryFolders.count) 个书库目录",
+                                    foreground: ThemeTokens.statusSuccess,
+                                    background: ThemeTokens.statusSuccess.opacity(0.14),
+                                    icon: "folder.badge.gearshape"
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
                         ForEach(source.capabilities, id: \.self) { cap in
                             PillBadge(text: cap)
@@ -569,6 +584,7 @@ struct RemoteDirectoryBrowserView: View {
     @State private var showCloudAuthSheet = false
     @State private var scanner = RemoteLibraryScanner.shared
     @State private var scanBannerMessage: String?
+    @State private var folderPendingUnbind: String?
 
     private var authHeader: String? {
         guard let user = source.username, !user.isEmpty,
@@ -611,18 +627,42 @@ struct RemoteDirectoryBrowserView: View {
 
                 if let cur = currentURL {
                     let isBound = source.hasLibraryFolder(cur.absoluteString)
-                    Button {
-                        bindAndScanCurrentFolder(cur)
-                    } label: {
-                        Label(isBound ? "重新扫描" : "扫描入书架", systemImage: isBound ? "checkmark.circle.fill" : "plus.rectangle.on.folder")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(isBound ? ThemeTokens.statusSuccess : ThemeTokens.accentPrimary, in: Capsule())
-                            .fixedSize(horizontal: true, vertical: false)
+                    if isBound {
+                        Menu {
+                            Button {
+                                bindAndScanCurrentFolder(cur)
+                            } label: {
+                                Label("重新扫描此目录", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            Button(role: .destructive) {
+                                folderPendingUnbind = cur.absoluteString
+                            } label: {
+                                Label("取消绑定此目录", systemImage: "folder.badge.minus")
+                            }
+                        } label: {
+                            Label("已入书库", systemImage: "checkmark.circle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(ThemeTokens.statusSuccess, in: Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .disabled(scanner.isScanning)
+                    } else {
+                        Button {
+                            bindAndScanCurrentFolder(cur)
+                        } label: {
+                            Label("扫描入书架", systemImage: "plus.rectangle.on.folder")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(ThemeTokens.accentPrimary, in: Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .disabled(scanner.isScanning)
                     }
-                    .disabled(scanner.isScanning)
                 }
             }
             .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
@@ -742,6 +782,44 @@ struct RemoteDirectoryBrowserView: View {
                 }
             }
         }
+        .alert("取消绑定书库目录", isPresented: Binding(
+            get: { folderPendingUnbind != nil },
+            set: { if !$0 { folderPendingUnbind = nil } }
+        )) {
+            Button("取消绑定并移除书架中的对应作品", role: .destructive) {
+                if let folder = folderPendingUnbind {
+                    unbindLibraryFolder(folder, removeScannedSeries: true)
+                }
+                folderPendingUnbind = nil
+            }
+            Button("仅取消绑定（保留书架现有作品）") {
+                if let folder = folderPendingUnbind {
+                    unbindLibraryFolder(folder, removeScannedSeries: false)
+                }
+                folderPendingUnbind = nil
+            }
+            Button("取消", role: .cancel) { folderPendingUnbind = nil }
+        } message: {
+            Text("是否同时从书架移除此前由该目录扫描入库的作品？")
+        }
+    }
+
+    private func unbindLibraryFolder(_ folderURL: String, removeScannedSeries: Bool) {
+        source.removeLibraryFolder(folderURL)
+        if removeScannedSeries {
+            let normalized = folderURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let srcID = source.id
+            let desc = FetchDescriptor<ComicSeries>(predicate: #Predicate { $0.remoteSourceID == srcID })
+            if let linked = try? modelContext.fetch(desc) {
+                for s in linked {
+                    if let f = s.remoteFolderURL?.trimmingCharacters(in: CharacterSet(charactersIn: "/")), f == normalized {
+                        ComicImporter.deleteSeries(s, from: modelContext)
+                    }
+                }
+            }
+        }
+        try? modelContext.save()
+        scanBannerMessage = "已取消绑定当前书库目录"
     }
 
     private func itemRow(_ item: RemoteDirectoryItem) -> some View {
@@ -1026,6 +1104,130 @@ struct RemoteDirectoryBrowserView: View {
     private func localCachedURL(for item: RemoteDirectoryItem) -> URL? {
         let candidate = StorageManager.shared.localComicsDirectory.appendingPathComponent(item.name)
         return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
+    }
+}
+
+/// 已绑定书库目录管理弹窗（清晰展示路径、单目录重扫、一键移除与同步清理书架）
+struct ManageLibraryFoldersSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Bindable var source: RemoteSource
+
+    @State private var scanner = RemoteLibraryScanner.shared
+    @State private var folderPendingDelete: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if source.libraryFolders.isEmpty {
+                    Text("尚未绑定任何书库目录。点击该远程源进入文件夹后，点右上角「扫描入书架」即可添加。")
+                        .font(.footnote)
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                } else {
+                    Section("已绑定目录（左滑或点击右侧按钮可移除）") {
+                        ForEach(source.libraryFolders, id: \.self) { folder in
+                            HStack(spacing: 10) {
+                                Image(systemName: "folder.fill")
+                                    .foregroundStyle(ThemeTokens.accentPrimary)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(displayFolderPath(folder))
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(ThemeTokens.textPrimary)
+                                        .lineLimit(2)
+                                    Text(folder.removingPercentEncoding ?? folder)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(ThemeTokens.textMuted)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 4)
+
+                                Button {
+                                    Task {
+                                        _ = await scanner.scanFolder(source: source, folderURL: folder, context: modelContext)
+                                    }
+                                } label: {
+                                    Image(systemName: "arrow.triangle.2.circlepath")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(ThemeTokens.accentPrimary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(scanner.isScanning)
+
+                                Button(role: .destructive) {
+                                    folderPendingDelete = folder
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 15))
+                                        .foregroundStyle(.red)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .onDelete { offsets in
+                            if let first = offsets.first, first < source.libraryFolders.count {
+                                folderPendingDelete = source.libraryFolders[first]
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("已绑定书库目录")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .alert("移除书库目录", isPresented: Binding(
+                get: { folderPendingDelete != nil },
+                set: { if !$0 { folderPendingDelete = nil } }
+            )) {
+                Button("移除目录并清理书架中的对应作品", role: .destructive) {
+                    if let folder = folderPendingDelete {
+                        removeFolder(folder, removeScannedSeries: true)
+                    }
+                    folderPendingDelete = nil
+                }
+                Button("仅移除目录绑定（保留书架作品）") {
+                    if let folder = folderPendingDelete {
+                        removeFolder(folder, removeScannedSeries: false)
+                    }
+                    folderPendingDelete = nil
+                }
+                Button("取消", role: .cancel) { folderPendingDelete = nil }
+            } message: {
+                Text("确认移除「\(displayFolderPath(folderPendingDelete ?? ""))」？")
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func displayFolderPath(_ rawURL: String) -> String {
+        let decoded = rawURL.removingPercentEncoding ?? rawURL
+        if let url = URL(string: rawURL), !url.path.isEmpty {
+            return url.path.removingPercentEncoding ?? url.path
+        }
+        return decoded
+    }
+
+    private func removeFolder(_ folderURL: String, removeScannedSeries: Bool) {
+        source.removeLibraryFolder(folderURL)
+        if removeScannedSeries {
+            let normalized = folderURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let srcID = source.id
+            let desc = FetchDescriptor<ComicSeries>(predicate: #Predicate { $0.remoteSourceID == srcID })
+            if let linked = try? modelContext.fetch(desc) {
+                for s in linked {
+                    if let f = s.remoteFolderURL?.trimmingCharacters(in: CharacterSet(charactersIn: "/")), f == normalized {
+                        ComicImporter.deleteSeries(s, from: modelContext)
+                    }
+                }
+            }
+        }
+        try? modelContext.save()
     }
 }
 
