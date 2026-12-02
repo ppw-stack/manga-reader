@@ -60,6 +60,7 @@ struct ImmersiveReaderView: View {
     @State private var widePageIndices: Set<Int> = []
     @State private var zipReader: ZipArchiveReader?
     @State private var remoteZipReader: RemoteZipArchiveReader?
+    @State private var smbZipReader: SMBZipArchiveReader?
     @State private var pdfReader: PDFArchiveReader?
     @State private var remoteStreamError: String?
 
@@ -846,6 +847,34 @@ struct ImmersiveReaderView: View {
             return
         }
 
+        // 若无本地缓存且 remotePath 是 smb:// URL，则启用 SMB 局部字节流直读
+        if let remoteStr = volume.remotePath,
+           remoteStr.lowercased().hasPrefix("smb://") {
+            let creds = resolveRemoteCredentials()
+            Task {
+                do {
+                    let reader = try await SMBZipArchiveReader.open(
+                        urlString: remoteStr,
+                        username: creds.username,
+                        password: creds.password
+                    )
+                    await MainActor.run {
+                        smbZipReader = reader
+                        if reader.pageCount > 0 {
+                            volume.totalPages = reader.pageCount
+                            volume.currentPage = min(volume.currentPage, reader.pageCount)
+                        }
+                        loadVisiblePages()
+                    }
+                } catch {
+                    await MainActor.run {
+                        remoteStreamError = error.localizedDescription
+                    }
+                }
+            }
+            return
+        }
+
         // 若无本地缓存且 remotePath 是 HTTP(S) URL，则启用 HTTP Range 远端 CBZ 真·流式直读
         if let remoteStr = volume.remotePath,
            let remoteURL = URL(string: remoteStr),
@@ -871,14 +900,17 @@ struct ImmersiveReaderView: View {
         }
     }
 
-    private func resolveRemoteAuthHeader() -> String? {
-        guard let sourceID = volume.remoteSourceID else { return nil }
+    private func resolveRemoteCredentials() -> (username: String?, password: String?) {
+        guard let sourceID = volume.remoteSourceID else { return (nil, nil) }
         let descriptor = FetchDescriptor<RemoteSource>(predicate: #Predicate { $0.id == sourceID })
-        guard let source = (try? modelContext.fetch(descriptor))?.first,
-              let username = source.username, !username.isEmpty,
-              let password = KeychainService.shared.loadSecret(forAccount: sourceID.uuidString) else {
-            return nil
-        }
+        guard let source = (try? modelContext.fetch(descriptor))?.first else { return (nil, nil) }
+        let password = KeychainService.shared.loadSecret(forAccount: sourceID.uuidString)
+        return (source.username, password)
+    }
+
+    private func resolveRemoteAuthHeader() -> String? {
+        let creds = resolveRemoteCredentials()
+        guard let username = creds.username, !username.isEmpty, let password = creds.password else { return nil }
         return WebDAVClient.makeBasicAuthHeader(username: username, password: password)
     }
 
@@ -921,6 +953,22 @@ struct ImmersiveReaderView: View {
                   let cg = try? reader.renderPage(at: idx, maxPixelSize: 2400) {
             preloadCache.store(cg, forKey: key)
             rawCG = cg
+        } else if let smb = smbZipReader, idx < smb.pageCount {
+            Task {
+                if let data = try? await smb.readImageData(at: idx),
+                   let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
+                    preloadCache.store(cg, forKey: key)
+                    await MainActor.run {
+                        if cg.width > cg.height { widePageIndices.insert(pageNumber) }
+                        let finalImg = settings.autoCropBorders
+                            ? BorderCropDetector.cropBorders(from: cg, tolerance: settings.cropTolerance)
+                            : cg
+                        decodedPages[pageNumber] = finalImg
+                        triggerSuperResolutionForVisiblePages()
+                    }
+                }
+            }
+            return
         } else if let remote = remoteZipReader, idx < remote.pageCount {
             Task {
                 if let data = try? await remote.readImageData(at: idx),

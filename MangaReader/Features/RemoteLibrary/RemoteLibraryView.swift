@@ -476,6 +476,7 @@ struct RemoteDirectoryBrowserView: View {
     @State private var errorMessage: String?
     @State private var cachedOnlyFilter = false
     @State private var downloadManager = DownloadManager.shared
+    @State private var smbDownloadProgress: [String: Double] = [:]
 
     private var authHeader: String? {
         guard let user = source.username, !user.isEmpty,
@@ -589,9 +590,15 @@ struct RemoteDirectoryBrowserView: View {
             }
         }
         .onAppear {
-            if levels.isEmpty, let rootURL = URL(string: source.hostURL) {
-                levels = [BreadcrumbLevel(title: "根目录", url: rootURL)]
-                loadCurrentDirectory()
+            if levels.isEmpty {
+                let raw = source.hostURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                let normalized = (source.protocolType == .smb && !raw.lowercased().hasPrefix("smb://"))
+                    ? "smb://\(raw)"
+                    : raw
+                if let rootURL = URL(string: normalized) {
+                    levels = [BreadcrumbLevel(title: "根目录", url: rootURL)]
+                    loadCurrentDirectory()
+                }
             }
         }
     }
@@ -600,7 +607,7 @@ struct RemoteDirectoryBrowserView: View {
         let resolvedURL = resolveItemURL(item)
         let cachedURL = localCachedURL(for: item)
         let downloadKey = resolvedURL?.absoluteString ?? ""
-        let progress = downloadManager.activeProgress[downloadKey]
+        let progress = downloadManager.activeProgress[downloadKey] ?? smbDownloadProgress[downloadKey]
 
         return Button {
             handleItemTap(item, resolvedURL: resolvedURL, cachedURL: cachedURL)
@@ -708,8 +715,9 @@ struct RemoteDirectoryBrowserView: View {
 
         guard let resolvedURL else { return }
 
-        // WebDAV CBZ / ZIP 支持 HTTP Range 真·流式直读，无需下载整包
-        if source.protocolType == .webdav && (item.fileFormat == "CBZ" || item.fileFormat == "ZIP") {
+        // WebDAV / SMB 的 CBZ / ZIP 均支持局部字节流真·流式直读，无需下载整包
+        if (source.protocolType == .webdav || source.protocolType == .smb)
+            && (item.fileFormat == "CBZ" || item.fileFormat == "ZIP") {
             let vol = ComicVolume(
                 title: item.name,
                 volumeNumber: 1,
@@ -729,14 +737,38 @@ struct RemoteDirectoryBrowserView: View {
     }
 
     private func downloadAndImport(url: URL, item: RemoteDirectoryItem, openAfterDownload: Bool) {
+        let proto = source.protocolType
+        let username = source.username
+        let password = KeychainService.shared.loadSecret(forAccount: source.id.uuidString)
+        let key = url.absoluteString
+
         Task {
             do {
-                let localURL = try await downloadManager.download(
-                    from: url,
-                    suggestedFilename: item.name,
-                    authHeader: authHeader,
-                    toTemporaryCache: false
-                )
+                let localURL: URL
+                if proto == .smb {
+                    StorageManager.shared.ensureDirectoriesExist()
+                    let safeName = (item.name as NSString).lastPathComponent
+                    let dest = StorageManager.shared.localComicsDirectory.appendingPathComponent(safeName)
+                    await MainActor.run { smbDownloadProgress[key] = 0.01 }
+                    try await SMBClient().downloadFile(
+                        urlString: url.absoluteString,
+                        username: username,
+                        password: password,
+                        to: dest,
+                        onProgress: { ratio in
+                            Task { @MainActor in smbDownloadProgress[key] = ratio }
+                        }
+                    )
+                    await MainActor.run { smbDownloadProgress.removeValue(forKey: key) }
+                    localURL = dest
+                } else {
+                    localURL = try await downloadManager.download(
+                        from: url,
+                        suggestedFilename: item.name,
+                        authHeader: authHeader,
+                        toTemporaryCache: false
+                    )
+                }
                 await MainActor.run {
                     if let series = try? ComicImporter.importLocalArchive(from: localURL, into: modelContext),
                        openAfterDownload,
@@ -759,6 +791,7 @@ struct RemoteDirectoryBrowserView: View {
                 }
             } catch {
                 await MainActor.run {
+                    smbDownloadProgress.removeValue(forKey: key)
                     errorMessage = error.localizedDescription
                 }
             }
@@ -801,9 +834,14 @@ struct RemoteDirectoryBrowserView: View {
                         isLoading = false
                     }
                 case .smb:
+                    let client = SMBClient()
+                    let list = try await client.listDirectory(
+                        urlString: url.absoluteString,
+                        username: username,
+                        password: password
+                    )
                     await MainActor.run {
-                        items = []
-                        errorMessage = "请在「添加源」中配置该 NAS 的 WebDAV 或 Komga OPDS 地址即可直接浏览与流式直读（原生 SMB 3.0 传输库将在后续版本接入）。"
+                        items = list
                         isLoading = false
                     }
                 default:

@@ -74,8 +74,11 @@ public enum RemoteConnectivityTester {
             }
 
         case .smb:
-            let port = UInt16(url.port ?? 445)
-            return await testTCPHandshake(host: host, port: port, timeout: timeout)
+            return await SMBClient().testConnection(
+                urlString: hostURLString,
+                username: username,
+                password: password
+            )
 
         case .icloud:
             return .online(latencyMs: 1)

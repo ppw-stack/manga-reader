@@ -13,9 +13,15 @@ let package = Package(
             targets: ["MangaReaderCore"]
         )
     ],
+    dependencies: [
+        .package(url: "https://github.com/amosavian/AMSMB2.git", from: "4.0.3")
+    ],
     targets: [
         .target(
             name: "MangaReaderCore",
+            dependencies: [
+                .product(name: "AMSMB2", package: "AMSMB2")
+            ],
             path: "MangaReader",
             exclude: [
                 "App",

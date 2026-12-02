@@ -38,11 +38,13 @@
 		A6A783FF406713825891E7B5 /* SampleCovers in Resources */ = {isa = PBXBuildFile; fileRef = 64A14DFDDE8018827F37DF5B /* SampleCovers */; };
 		A9A9E48E0E941DBDEEA622B0 /* ZipArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BC53565B73C2F7B9B7A590C /* ZipArchiveReader.swift */; };
 		AE89A221C2EE16D2D2FD4845 /* LiveTextImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 407476D517EF4BE28AA45BCE /* LiveTextImageView.swift */; };
+		B44A6B36FA17BDDF3C10CD75 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = 0F4EAF10A2E8927E37CCD45A /* AMSMB2 */; };
 		B8832501BFF9BB21FA8EE0F8 /* BookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D69827FDABEFEBD75878242C /* BookshelfView.swift */; };
 		B8A6934C32FF4957722515C5 /* WebDAVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44E5C967DDBAAFCCED266A8 /* WebDAVClient.swift */; };
 		C3ED3A6B06910486F02AC631 /* ArchiveFormatSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1AD9CF991D96B137D09992 /* ArchiveFormatSniffer.swift */; };
 		CB690D47B15D7C7DA315ED76 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE3A98D271A9255CAF335033 /* SettingsView.swift */; };
 		DAB674AF4BA2D1BEB593BB8A /* SuperResolutionPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11F07E98B983603870F2F310 /* SuperResolutionPipeline.swift */; };
+		E00C388398222C8231BB49B0 /* SMBClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72D57525628A64334C57A838 /* SMBClient.swift */; };
 		F369F7B17C1327C5BA46FFA9 /* ComicInfoParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0276351C8A2E840A5E312DB5 /* ComicInfoParser.swift */; };
 		F549C2CDFB4C088B3C26A6FA /* CommonComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E87CC7A07D49941D07AE7AF /* CommonComponents.swift */; };
 		F628B0941C1230EC48509A7B /* DoublePageSpreadPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C97F1A7FB0155E1ACFF19A /* DoublePageSpreadPlanner.swift */; };
@@ -75,6 +77,7 @@
 		659E00A313BE657919A2043B /* WiFiTransferServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiTransferServer.swift; sourceTree = "<group>"; };
 		69E322BCE585FB4D8BCD7C4E /* RemoteConnectivityTester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConnectivityTester.swift; sourceTree = "<group>"; };
 		72834489D60160B3E6454074 /* StorageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageManager.swift; sourceTree = "<group>"; };
+		72D57525628A64334C57A838 /* SMBClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBClient.swift; sourceTree = "<group>"; };
 		85FF6AB4C1E54FA1235931E0 /* ImageIODecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageIODecoder.swift; sourceTree = "<group>"; };
 		93000387FFB4C887A82DF405 /* ReaderZoomablePageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderZoomablePageView.swift; sourceTree = "<group>"; };
 		961B41DADF6418A0DCB3A8C2 /* RTLProgressSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RTLProgressSlider.swift; sourceTree = "<group>"; };
@@ -103,6 +106,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4A6BE22B1839DF49AEB7C8D3 /* libz.tbd in Frameworks */,
+				B44A6B36FA17BDDF3C10CD75 /* AMSMB2 in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -321,6 +325,7 @@
 				3510E961C2C5F6592B8896F5 /* OPDSClient.swift */,
 				69E322BCE585FB4D8BCD7C4E /* RemoteConnectivityTester.swift */,
 				B592002545E516908F196AA7 /* RemoteZipArchiveReader.swift */,
+				72D57525628A64334C57A838 /* SMBClient.swift */,
 				D44E5C967DDBAAFCCED266A8 /* WebDAVClient.swift */,
 			);
 			path = Remote;
@@ -343,6 +348,7 @@
 			);
 			name = MangaReader;
 			packageProductDependencies = (
+				0F4EAF10A2E8927E37CCD45A /* AMSMB2 */,
 			);
 			productName = MangaReader;
 			productReference = 157B2E2D3E1E0D04B6B3D838 /* MangaReader.app */;
@@ -372,6 +378,9 @@
 			);
 			mainGroup = 1AEEFF4A56EA058EFB463E3B;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				FB1AA68C60AB449E9AE62C5F /* XCRemoteSwiftPackageReference "AMSMB2" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E558E990E8685133F7A2BF32 /* Products */;
 			projectDirPath = "";
@@ -428,6 +437,7 @@
 				82DA04DF12AD73DD605548D8 /* RemoteLibraryView.swift in Sources */,
 				56349FDB18A11FA55327905F /* RemoteSource.swift in Sources */,
 				9E76BE2C59D5426F17939E12 /* RemoteZipArchiveReader.swift in Sources */,
+				E00C388398222C8231BB49B0 /* SMBClient.swift in Sources */,
 				F7436FDF2993EB4A44E9DA16 /* SampleLibrarySeeder.swift in Sources */,
 				CB690D47B15D7C7DA315ED76 /* SettingsView.swift in Sources */,
 				799D290F3CA52D62C322F7CA /* StorageManager.swift in Sources */,
@@ -633,6 +643,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		FB1AA68C60AB449E9AE62C5F /* XCRemoteSwiftPackageReference "AMSMB2" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/amosavian/AMSMB2.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 4.0.3;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0F4EAF10A2E8927E37CCD45A /* AMSMB2 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FB1AA68C60AB449E9AE62C5F /* XCRemoteSwiftPackageReference "AMSMB2" */;
+			productName = AMSMB2;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 9AD440DA5D8989FDC75214BB /* Project object */;
 }

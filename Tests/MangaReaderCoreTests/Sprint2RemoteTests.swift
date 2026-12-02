@@ -121,4 +121,20 @@ final class Sprint2RemoteTests: XCTestCase {
         let downloadedURL = try await downloader.download(from: remoteURL, suggestedFilename: "echoes_vol4_demo.cbz")
         XCTAssertEqual(try Data(contentsOf: downloadedURL).count, cbzData.count)
     }
+
+    func testSMBAddressParser() throws {
+        let hostOnly = try SMBAddressParser.parse("smb://192.168.1.10")
+        XCTAssertEqual(hostOnly.serverURL.absoluteString, "smb://192.168.1.10")
+        XCTAssertNil(hostOnly.shareName)
+        XCTAssertEqual(hostOnly.subpath, "")
+
+        let withShare = try SMBAddressParser.parse("192.168.1.10/Comics")
+        XCTAssertEqual(withShare.serverURL.absoluteString, "smb://192.168.1.10")
+        XCTAssertEqual(withShare.shareName, "Comics")
+        XCTAssertEqual(withShare.subpath, "")
+
+        let nested = try SMBAddressParser.parse("smb://192.168.1.10/Comics/SciFi/Vol01.cbz")
+        XCTAssertEqual(nested.shareName, "Comics")
+        XCTAssertEqual(nested.subpath, "SciFi/Vol01.cbz")
+    }
 }
