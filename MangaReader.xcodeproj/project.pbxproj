@@ -42,6 +42,7 @@
 		B44A6B36FA17BDDF3C10CD75 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = 0F4EAF10A2E8927E37CCD45A /* AMSMB2 */; };
 		B8832501BFF9BB21FA8EE0F8 /* BookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D69827FDABEFEBD75878242C /* BookshelfView.swift */; };
 		B8A6934C32FF4957722515C5 /* WebDAVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44E5C967DDBAAFCCED266A8 /* WebDAVClient.swift */; };
+		BB6191D87762778A484753B9 /* ZipArchiveWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1112B7C1C097673000C19DF8 /* ZipArchiveWriter.swift */; };
 		C3ED3A6B06910486F02AC631 /* ArchiveFormatSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1AD9CF991D96B137D09992 /* ArchiveFormatSniffer.swift */; };
 		CB690D47B15D7C7DA315ED76 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE3A98D271A9255CAF335033 /* SettingsView.swift */; };
 		DAB674AF4BA2D1BEB593BB8A /* SuperResolutionPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11F07E98B983603870F2F310 /* SuperResolutionPipeline.swift */; };
@@ -51,7 +52,9 @@
 		F628B0941C1230EC48509A7B /* DoublePageSpreadPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C97F1A7FB0155E1ACFF19A /* DoublePageSpreadPlanner.swift */; };
 		F7436FDF2993EB4A44E9DA16 /* SampleLibrarySeeder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9DA743805A01C2891D1CAB0 /* SampleLibrarySeeder.swift */; };
 		F87FBEC1F503FBB38FC5D8B2 /* TapZoneResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07582FA5A12A2C26CB907BF3 /* TapZoneResolver.swift */; };
+		F934C01020991C51E655A76D /* RarArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACBBFBBA6A246986924B8989 /* RarArchiveReader.swift */; };
 		FC212A31519FD9AAC2771326 /* BiometricAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3E694B2E67FC8B28BFA1CB /* BiometricAuthService.swift */; };
+		FDF39FB4F99FA8EC9E045839 /* Unrar in Frameworks */ = {isa = PBXBuildFile; productRef = 8D34A93F0934753A4E0BC87E /* Unrar */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -71,6 +74,7 @@
 /* Begin PBXFileReference section */
 		0276351C8A2E840A5E312DB5 /* ComicInfoParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicInfoParser.swift; sourceTree = "<group>"; };
 		07582FA5A12A2C26CB907BF3 /* TapZoneResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapZoneResolver.swift; sourceTree = "<group>"; };
+		1112B7C1C097673000C19DF8 /* ZipArchiveWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZipArchiveWriter.swift; sourceTree = "<group>"; };
 		11F07E98B983603870F2F310 /* SuperResolutionPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuperResolutionPipeline.swift; sourceTree = "<group>"; };
 		14914527C27C0231241552EB /* PagePreloadCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagePreloadCache.swift; sourceTree = "<group>"; };
 		157B2E2D3E1E0D04B6B3D838 /* MangaReader.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MangaReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -102,6 +106,7 @@
 		A0C54A46E264A41E52F0FBF9 /* ComicDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicDetailView.swift; sourceTree = "<group>"; };
 		A8F5C486F963BCAB5DFC8EF4 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
 		A9DA743805A01C2891D1CAB0 /* SampleLibrarySeeder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLibrarySeeder.swift; sourceTree = "<group>"; };
+		ACBBFBBA6A246986924B8989 /* RarArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RarArchiveReader.swift; sourceTree = "<group>"; };
 		B592002545E516908F196AA7 /* RemoteZipArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteZipArchiveReader.swift; sourceTree = "<group>"; };
 		C566248BC1247A71364885E5 /* ReaderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettings.swift; sourceTree = "<group>"; };
 		C62882453C6E69CA252A8EBA /* WebtoonTileSlicer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebtoonTileSlicer.swift; sourceTree = "<group>"; };
@@ -122,6 +127,7 @@
 			files = (
 				4A6BE22B1839DF49AEB7C8D3 /* libz.tbd in Frameworks */,
 				B44A6B36FA17BDDF3C10CD75 /* AMSMB2 in Frameworks */,
+				FDF39FB4F99FA8EC9E045839 /* Unrar in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -319,7 +325,9 @@
 				ED1AD9CF991D96B137D09992 /* ArchiveFormatSniffer.swift */,
 				2D8AA7AEEC337DE6C61772F4 /* ComicImporter.swift */,
 				28CBC13810F70ED5329B2725 /* PDFArchiveReader.swift */,
+				ACBBFBBA6A246986924B8989 /* RarArchiveReader.swift */,
 				4BC53565B73C2F7B9B7A590C /* ZipArchiveReader.swift */,
+				1112B7C1C097673000C19DF8 /* ZipArchiveWriter.swift */,
 			);
 			path = ArchiveEngine;
 			sourceTree = "<group>";
@@ -365,6 +373,7 @@
 			name = MangaReader;
 			packageProductDependencies = (
 				0F4EAF10A2E8927E37CCD45A /* AMSMB2 */,
+				8D34A93F0934753A4E0BC87E /* Unrar */,
 			);
 			productName = MangaReader;
 			productReference = 157B2E2D3E1E0D04B6B3D838 /* MangaReader.app */;
@@ -396,6 +405,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				FB1AA68C60AB449E9AE62C5F /* XCRemoteSwiftPackageReference "AMSMB2" */,
+				6FE204127F9B098B09DDC7E1 /* XCRemoteSwiftPackageReference "Unrar.swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E558E990E8685133F7A2BF32 /* Products */;
@@ -446,6 +456,7 @@
 				38B1DEF3279FC4FD7B56B307 /* PDFArchiveReader.swift in Sources */,
 				6DBDE4D2853F685E4DCE0C30 /* PagePreloadCache.swift in Sources */,
 				92DB01E585F978342F685355 /* RTLProgressSlider.swift in Sources */,
+				F934C01020991C51E655A76D /* RarArchiveReader.swift in Sources */,
 				A4FEB72FA2B6E86E903B223F /* ReaderInputController.swift in Sources */,
 				4DAC07DB77DD95ED2E10B26F /* ReaderSettings.swift in Sources */,
 				5B27AAB61CBB73860B9B9983 /* ReaderZoomablePageView.swift in Sources */,
@@ -464,6 +475,7 @@
 				18F1CE99D05F1712331A36C3 /* WebtoonTileSlicer.swift in Sources */,
 				9936B3B13E1600E771DD679D /* WiFiTransferServer.swift in Sources */,
 				A9A9E48E0E941DBDEEA622B0 /* ZipArchiveReader.swift in Sources */,
+				BB6191D87762778A484753B9 /* ZipArchiveWriter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -661,6 +673,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		6FE204127F9B098B09DDC7E1 /* XCRemoteSwiftPackageReference "Unrar.swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mtgto/Unrar.swift.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.5.4;
+			};
+		};
 		FB1AA68C60AB449E9AE62C5F /* XCRemoteSwiftPackageReference "AMSMB2" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/amosavian/AMSMB2.git";
@@ -676,6 +696,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FB1AA68C60AB449E9AE62C5F /* XCRemoteSwiftPackageReference "AMSMB2" */;
 			productName = AMSMB2;
+		};
+		8D34A93F0934753A4E0BC87E /* Unrar */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6FE204127F9B098B09DDC7E1 /* XCRemoteSwiftPackageReference "Unrar.swift" */;
+			productName = Unrar;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

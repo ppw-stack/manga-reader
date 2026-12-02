@@ -14,13 +14,15 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(url: "https://github.com/amosavian/AMSMB2.git", from: "4.0.3")
+        .package(url: "https://github.com/amosavian/AMSMB2.git", from: "4.0.3"),
+        .package(url: "https://github.com/mtgto/Unrar.swift.git", from: "0.5.4")
     ],
     targets: [
         .target(
             name: "MangaReaderCore",
             dependencies: [
-                .product(name: "AMSMB2", package: "AMSMB2")
+                .product(name: "AMSMB2", package: "AMSMB2"),
+                .product(name: "Unrar", package: "Unrar.swift")
             ],
             path: "MangaReader",
             exclude: [

@@ -9,6 +9,9 @@ packages:
   AMSMB2:
     url: https://github.com/amosavian/AMSMB2.git
     from: 4.0.3
+  Unrar:
+    url: https://github.com/mtgto/Unrar.swift.git
+    from: 0.5.4
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -42,6 +45,7 @@ targets:
       - sdk: libz.tbd
       - package: AMSMB2
         embed: true
+      - package: Unrar
 schemes:
   MangaReader:
     build:

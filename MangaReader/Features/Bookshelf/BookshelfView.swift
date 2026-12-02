@@ -178,13 +178,13 @@ struct BookshelfView: View {
         )) {
             Button("无损重打包为 CBZ（打开更快）") {
                 if let url = pendingCBRURL {
-                    performImport(url: url)
+                    performImport(url: url, repackageCBR: true)
                 }
                 pendingCBRURL = nil
             }
             Button("保留原格式导入") {
                 if let url = pendingCBRURL {
-                    performImport(url: url)
+                    performImport(url: url, repackageCBR: false)
                 }
                 pendingCBRURL = nil
             }
@@ -516,11 +516,11 @@ struct BookshelfView: View {
         }
     }
 
-    private func performImport(url: URL) {
+    private func performImport(url: URL, repackageCBR: Bool = false) {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
-            try ComicImporter.importLocalArchive(from: url, into: modelContext)
+            try ComicImporter.importLocalArchive(from: url, into: modelContext, repackageCBRToCBZ: repackageCBR)
         } catch {
             importErrorMessage = error.localizedDescription
         }

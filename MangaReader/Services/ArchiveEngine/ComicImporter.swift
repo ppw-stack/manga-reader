@@ -38,17 +38,16 @@ public enum ComicImporter {
     public static func importLocalArchive(
         from sourceURL: URL,
         into context: ModelContext,
-        storage: StorageManager = .shared
+        storage: StorageManager = .shared,
+        repackageCBRToCBZ: Bool = false
     ) throws -> ComicSeries {
         let format = try ArchiveEntryFilter.sniffFormat(at: sourceURL)
         guard format != .unknown else {
             throw ComicImportError.unsupportedFormat
         }
 
-        let localURL = try storage.importLocalFile(from: sourceURL)
-        let fileSize = (try? FileManager.default.attributesOfItem(atPath: localURL.path)[.size] as? Int64) ?? 0
-        let fallbackTitle = localURL.deletingPathExtension().lastPathComponent
-
+        var localURL = try storage.importLocalFile(from: sourceURL)
+        var resolvedFormat = format
         var metadata: ComicInfoMetadata?
         var pageCount = 1
         var coverCGImage: CGImage?
@@ -69,11 +68,31 @@ public enum ComicImporter {
             guard reader.pageCount > 0 else { throw ComicImportError.emptyArchive }
             pageCount = reader.pageCount
             coverCGImage = try? reader.renderPage(at: 0, maxPixelSize: 720)
-        case .rar, .sevenZip:
+        case .rar:
+            let rarReader = try RarArchiveReader(url: localURL)
+            guard rarReader.pageCount > 0 else { throw ComicImportError.emptyArchive }
+            pageCount = rarReader.pageCount
+            if let xmlData = try rarReader.readComicInfoData() {
+                metadata = ComicInfoParser.parse(data: xmlData)
+            }
+            if let firstPageData = try? rarReader.readImageData(at: 0) {
+                coverCGImage = ImageIODecoder.downsample(data: firstPageData, maxPixelSize: 720)
+            }
+            if repackageCBRToCBZ {
+                let cbzURL = localURL.deletingPathExtension().appendingPathExtension("cbz")
+                try rarReader.repackageToCBZ(destinationURL: cbzURL)
+                try? FileManager.default.removeItem(at: localURL)
+                localURL = cbzURL
+                resolvedFormat = .zip
+            }
+        case .sevenZip:
             pageCount = 1
         case .unknown:
             throw ComicImportError.unsupportedFormat
         }
+
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: localURL.path)[.size] as? Int64) ?? 0
+        let fallbackTitle = localURL.deletingPathExtension().lastPathComponent
 
         let seriesTitle = metadata?.series ?? fallbackTitle
         let volumeTitle = metadata?.title ?? fallbackTitle
@@ -111,7 +130,7 @@ public enum ComicImporter {
         let volume = ComicVolume(
             title: volumeTitle,
             volumeNumber: nextVolNum,
-            fileFormat: format.displayFormatTag,
+            fileFormat: resolvedFormat.displayFormatTag,
             fileSizeBytes: fileSize,
             localCachePath: localURL.path,
             totalPages: metadata?.pageCount ?? pageCount,

@@ -59,6 +59,7 @@ struct ImmersiveReaderView: View {
     @State private var enhancedPages: [Int: CGImage] = [:]
     @State private var widePageIndices: Set<Int> = []
     @State private var zipReader: ZipArchiveReader?
+    @State private var rarReader: RarArchiveReader?
     @State private var remoteZipReader: RemoteZipArchiveReader?
     @State private var smbZipReader: SMBZipArchiveReader?
     @State private var pdfReader: PDFArchiveReader?
@@ -841,6 +842,14 @@ struct ImmersiveReaderView: View {
                         volume.currentPage = min(volume.currentPage, reader.pageCount)
                     }
                 }
+            case .rar:
+                if let reader = try? RarArchiveReader(url: url) {
+                    rarReader = reader
+                    if reader.pageCount > 0 && volume.totalPages != reader.pageCount {
+                        volume.totalPages = reader.pageCount
+                        volume.currentPage = min(volume.currentPage, reader.pageCount)
+                    }
+                }
             default:
                 break
             }
@@ -951,6 +960,11 @@ struct ImmersiveReaderView: View {
             rawCG = cg
         } else if let reader = pdfReader, idx < reader.pageCount,
                   let cg = try? reader.renderPage(at: idx, maxPixelSize: 2400) {
+            preloadCache.store(cg, forKey: key)
+            rawCG = cg
+        } else if let reader = rarReader, idx < reader.pageCount,
+                  let data = try? reader.readImageData(at: idx),
+                  let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
             preloadCache.store(cg, forKey: key)
             rawCG = cg
         } else if let smb = smbZipReader, idx < smb.pageCount {

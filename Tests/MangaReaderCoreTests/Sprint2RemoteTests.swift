@@ -137,4 +137,59 @@ final class Sprint2RemoteTests: XCTestCase {
         XCTAssertEqual(nested.shareName, "Comics")
         XCTAssertEqual(nested.subpath, "SciFi/Vol01.cbz")
     }
+
+    func testZipArchiveWriterRoundTripAndLargeStreamingUpload() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // 1. ZipArchiveWriter 无损打包 CBZ -> ZipArchiveReader 随机回读
+        let cbzURL = tempDir.appendingPathComponent("repackaged.cbz")
+        let xml = Data("<ComicInfo><Series>重打包测试</Series><Manga>YesAndRightToLeft</Manga></ComicInfo>".utf8)
+        let img1 = Data(repeating: 0xAB, count: 1024)
+        let img2 = Data(repeating: 0xCD, count: 2048)
+        try ZipArchiveWriter.writeStoreArchive(
+            entries: [
+                .init(name: "ComicInfo.xml", data: xml),
+                .init(name: "page_10.jpg", data: img2),
+                .init(name: "page_2.jpg", data: img1)
+            ],
+            to: cbzURL
+        )
+
+        let reader = try ZipArchiveReader(url: cbzURL)
+        XCTAssertEqual(reader.pageCount, 2)
+        XCTAssertEqual(reader.imageEntries[0].path, "page_2.jpg")
+        XCTAssertEqual(try reader.readImageData(at: 0), img1)
+        XCTAssertEqual(try reader.readImageData(at: 1), img2)
+        let readXML = try XCTUnwrap(try reader.readComicInfoData())
+        XCTAssertEqual(ComicInfoParser.parse(data: readXML)?.series, "重打包测试")
+
+        // 2. WiFiTransferServer 多分块 (256 KB) 流式落盘实测
+        let storage = StorageManager(rootDirectory: tempDir.appendingPathComponent("storage"))
+        let server = WiFiTransferServer(storage: storage)
+        let readyExp = expectation(description: "ready")
+        let doneExp = expectation(description: "done")
+        let portLock = NSLock()
+        var boundPort: UInt16 = 0
+
+        server.onFileUploaded = { _ in doneExp.fulfill() }
+        try server.start(port: 0) { port in
+            portLock.lock(); boundPort = port; portLock.unlock()
+            readyExp.fulfill()
+        }
+        defer { server.stop() }
+        await fulfillment(of: [readyExp], timeout: 5.0)
+
+        let largePayload = Data(repeating: 0x5A, count: 256 * 1024)
+        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(boundPort)/upload?filename=big_vol.cbz")!)
+        req.httpMethod = "POST"
+        req.httpBody = largePayload
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        XCTAssertEqual((resp as? HTTPURLResponse)?.statusCode, 200)
+        await fulfillment(of: [doneExp], timeout: 5.0)
+
+        let saved = storage.localComicsDirectory.appendingPathComponent("big_vol.cbz")
+        XCTAssertEqual(try Data(contentsOf: saved), largePayload)
+    }
 }
