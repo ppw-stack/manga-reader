@@ -477,6 +477,7 @@ struct RemoteDirectoryBrowserView: View {
     @State private var cachedOnlyFilter = false
     @State private var downloadManager = DownloadManager.shared
     @State private var smbDownloadProgress: [String: Double] = [:]
+    @State private var showCloudAuthSheet = false
 
     private var authHeader: String? {
         guard let user = source.username, !user.isEmpty,
@@ -562,8 +563,19 @@ struct RemoteDirectoryBrowserView: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, 9)
                     .background(ThemeTokens.accentPrimary, in: Capsule())
+
+                    if source.protocolType == .aliyun || source.protocolType == .baidu {
+                        Button("配置 OpenAPI OAuth 授权") {
+                            showCloudAuthSheet = true
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(ThemeTokens.accentPrimary)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .sheet(isPresented: $showCloudAuthSheet) {
+                    CloudDriveAuthSheet(provider: source.protocolType == .aliyun ? .aliyun : .baidu)
+                }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {
@@ -869,5 +881,68 @@ struct RemoteDirectoryBrowserView: View {
     private func localCachedURL(for item: RemoteDirectoryItem) -> URL? {
         let candidate = StorageManager.shared.localComicsDirectory.appendingPathComponent(item.name)
         return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
+    }
+}
+
+/// 国内网盘官方 OpenAPI OAuth2 PKCE 授权配置弹窗 (Sprint 4)
+struct CloudDriveAuthSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let provider: CloudDriveProvider
+
+    @State private var clientID = ""
+    @State private var accessToken = ""
+    @State private var statusText: String?
+
+    private let client = CloudDriveClient()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("官方 OpenAPI 配置（\(provider.displayName)）") {
+                    TextField("Client ID / App Key", text: $clientID)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("Access Token（安全存入 Keychain）", text: $accessToken)
+                }
+
+                Section("当前授权状态") {
+                    if client.loadAccessToken(for: provider) != nil {
+                        Label("已保存加密 Token（Keychain）", systemImage: "checkmark.shield.fill")
+                            .foregroundStyle(ThemeTokens.statusSuccess)
+                        Button("清除授权凭证", role: .destructive) {
+                            client.clearAccessToken(for: provider)
+                            statusText = "已从 Keychain 移除授权凭证。"
+                        }
+                    } else {
+                        Text("尚未授权，保存后即可使用免下载 HTTP Range 流式直读 CBZ。")
+                            .font(.footnote)
+                            .foregroundStyle(ThemeTokens.textSecondary)
+                    }
+                    if let statusText {
+                        Text(statusText)
+                            .font(.footnote)
+                            .foregroundStyle(ThemeTokens.accentPrimary)
+                    }
+                }
+            }
+            .navigationTitle("\(provider.displayName) 授权")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存凭证") {
+                        let trimmed = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            try? client.saveAccessToken(trimmed, for: provider)
+                            statusText = "Token 已安全写入 Keychain。"
+                            dismiss()
+                        }
+                    }
+                    .disabled(accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
     }
 }

@@ -60,21 +60,42 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
     public static let shared = SuperResolutionPipeline()
 
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-    private let model: MLModel?
+    private let lock = NSLock()
+    private var model: MLModel?
 
     public init(compiledModelURL: URL? = nil) {
-        let config = MLModelConfiguration()
-        config.computeUnits = .all // 优先 Apple Neural Engine (SPEC §7.5)
-        if let url = compiledModelURL {
-            self.model = try? MLModel(contentsOf: url, configuration: config)
-        } else if let bundled = Bundle.main.url(forResource: "RealCUGAN", withExtension: "mlmodelc") {
-            self.model = try? MLModel(contentsOf: bundled, configuration: config)
-        } else {
-            self.model = nil
-        }
+        self.model = Self.loadModel(customURL: compiledModelURL)
     }
 
-    public var isCoreMLModelLoaded: Bool { model != nil }
+    public var isCoreMLModelLoaded: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return model != nil
+    }
+
+    public func reloadModel(customURL: URL? = nil) {
+        let loaded = Self.loadModel(customURL: customURL)
+        lock.lock()
+        self.model = loaded
+        lock.unlock()
+    }
+
+    private static func loadModel(customURL: URL?) -> MLModel? {
+        let config = MLModelConfiguration()
+        config.computeUnits = .all // 优先 Apple Neural Engine (SPEC §7.5)
+        if let url = customURL, let m = try? MLModel(contentsOf: url, configuration: config) {
+            return m
+        }
+        let installedURL = ModelDownloadManager.shared.compiledModelURL
+        if FileManager.default.fileExists(atPath: installedURL.path),
+           let m = try? MLModel(contentsOf: installedURL, configuration: config) {
+            return m
+        }
+        if let bundled = Bundle.main.url(forResource: "RealCUGAN", withExtension: "mlmodelc"),
+           let m = try? MLModel(contentsOf: bundled, configuration: config) {
+            return m
+        }
+        return nil
+    }
 
     /// 异步分块增强：preserveScreentone == true 时 1× 保网点降噪，false 时 2× 超分放大
     public func enhance(
@@ -164,6 +185,14 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         strength: AISuperResStrength,
         scaleFactor: Int
     ) -> CGImage {
+        // 若已加载 Core ML 模型，优先走 Neural Engine 分块推理
+        lock.lock()
+        let activeModel = model
+        lock.unlock()
+        if let activeModel, let mlOutput = runCoreMLInference(on: tile, using: activeModel) {
+            return mlOutput
+        }
+
         var ciImage = CIImage(cgImage: tile)
 
         // 1. 轻度/标准/强力 降噪与锐化参数（保网点模式下控制降噪强度防止网点糊化）
@@ -206,5 +235,20 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
             height: tile.height * scaleFactor
         )
         return ciContext.createCGImage(ciImage, from: targetRect) ?? tile
+    }
+
+    private func runCoreMLInference(on tile: CGImage, using mlModel: MLModel) -> CGImage? {
+        guard let inputDesc = mlModel.modelDescription.inputDescriptionsByName.first(where: { $0.value.type == .image }),
+              let outputDesc = mlModel.modelDescription.outputDescriptionsByName.first(where: { $0.value.type == .image }) else {
+            return nil
+        }
+        guard let inputFeature = try? MLFeatureValue(cgImage: tile, constraint: inputDesc.value.imageConstraint!),
+              let provider = try? MLDictionaryFeatureProvider(dictionary: [inputDesc.key: inputFeature]),
+              let result = try? mlModel.prediction(from: provider),
+              let pixelBuffer = result.featureValue(for: outputDesc.key)?.imageBufferValue else {
+            return nil
+        }
+        let outCI = CIImage(cvPixelBuffer: pixelBuffer)
+        return ciContext.createCGImage(outCI, from: outCI.extent)
     }
 }

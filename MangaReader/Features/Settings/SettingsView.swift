@@ -45,20 +45,24 @@ struct SettingsView: View {
                     Label("蓝牙手柄与键盘映射", systemImage: "gamecontroller")
                 }
 
-                HStack {
-                    Label("端侧 AI 超分引擎", systemImage: "sparkles")
-                    Spacer()
-                    PillBadge(
-                        text: "NEURAL",
-                        foreground: ThemeTokens.readerAccentAI,
-                        background: ThemeTokens.readerAccentAI.opacity(0.12)
-                    )
-                    Text("18 MB")
-                        .font(.system(size: 13, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(ThemeTokens.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                NavigationLink {
+                    AISuperResSettingsView()
+                } label: {
+                    HStack {
+                        Label("端侧 AI 超分引擎", systemImage: "sparkles")
+                        Spacer()
+                        PillBadge(
+                            text: "NEURAL",
+                            foreground: ThemeTokens.readerAccentAI,
+                            background: ThemeTokens.readerAccentAI.opacity(0.12)
+                        )
+                        Text(ModelDownloadManager.shared.status.badgeText)
+                            .font(.system(size: 12, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeTokens.textSecondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
             }
 
@@ -305,5 +309,80 @@ struct GamepadMappingSettingsView: View {
         }
         .navigationTitle("蓝牙手柄与键盘映射")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct AISuperResSettingsView: View {
+    @State private var modelManager = ModelDownloadManager.shared
+    @State private var showModelImporter = false
+    @State private var statusMessage: String?
+
+    var body: some View {
+        Form {
+            Section("当前推理后端") {
+                HStack {
+                    Text("引擎状态")
+                    Spacer()
+                    PillBadge(
+                        text: modelManager.status.badgeText,
+                        foreground: modelManager.isModelInstalled ? ThemeTokens.readerAccentAI : ThemeTokens.accentPrimary,
+                        background: (modelManager.isModelInstalled ? ThemeTokens.readerAccentAI : ThemeTokens.accentPrimary).opacity(0.12)
+                    )
+                }
+                LabeledContent("推理策略", value: "512×512 分块 · Neural Engine 优先")
+                LabeledContent("离线可用", value: "100% 本地推理 · 零云端 API 费用")
+            }
+
+            Section("Real-CUGAN / Waifu2x 模型管理") {
+                Button {
+                    showModelImporter = true
+                } label: {
+                    Label("从「文件」导入 .mlpackage / .mlmodelc", systemImage: "square.and.arrow.down")
+                }
+
+                if modelManager.isModelInstalled {
+                    Button(role: .destructive) {
+                        try? modelManager.removeInstalledModel()
+                        statusMessage = "已移除本地 Core ML 模型，回退为轻量保网点增强引擎。"
+                    } label: {
+                        Label("删除已安装模型并释放空间", systemImage: "trash")
+                    }
+                }
+
+                if let statusMessage {
+                    Text(statusMessage)
+                        .font(.footnote)
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                }
+            }
+        }
+        .navigationTitle("端侧 AI 超分引擎")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(
+            isPresented: $showModelImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                let accessed = url.startAccessingSecurityScopedResource()
+                Task {
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    do {
+                        try await modelManager.installModel(from: url)
+                        await MainActor.run {
+                            statusMessage = "模型编译安装成功，阅读器已切换至 Neural Engine Core ML 推理。"
+                        }
+                    } catch {
+                        await MainActor.run {
+                            statusMessage = "模型导入失败：\(error.localizedDescription)"
+                        }
+                    }
+                }
+            case .failure(let error):
+                statusMessage = error.localizedDescription
+            }
+        }
     }
 }

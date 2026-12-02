@@ -30,8 +30,33 @@ targets:
       - path: MangaReader/Resources/SampleCovers
         type: folder
         buildPhase: resources
+      - path: MangaReader/Resources/Assets.xcassets
+        buildPhase: resources
+      - path: MangaReader/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: MangaReader/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: MangaReader
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
+        NSFaceIDUsageDescription: "用于保护您的隐私书架，仅在本地通过 Face ID 解锁，不上传任何生物特征数据。"
+        NSLocalNetworkUsageDescription: "用于连接局域网内的家庭 NAS（SMB / WebDAV / Komga）以及开启 Wi-Fi 网页端传书服务。"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ppwstack.mangareader
