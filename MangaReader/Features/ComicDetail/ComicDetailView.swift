@@ -89,7 +89,7 @@ struct ComicDetailView: View {
                     Button {
                         showMetadataMatchSheet = true
                     } label: {
-                        Label("刮削元数据 (Bangumi / AniList)", systemImage: "sparkles.rectangle.stack")
+                        Label("刮削元数据", systemImage: "sparkles.rectangle.stack")
                     }
                     if series.sourceType == .kavita {
                         Button {
@@ -278,7 +278,7 @@ struct ComicDetailView: View {
                 Button {
                     showMetadataMatchSheet = true
                 } label: {
-                    Label("从 Bangumi / AniList 刮削元数据", systemImage: "sparkles")
+                    Label("刮削元数据", systemImage: "sparkles")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(ThemeTokens.accentPrimary)
                 }

@@ -494,11 +494,11 @@ struct AddRemoteSourceSheet: View {
             Form {
                 Section("协议与名称") {
                     Picker("协议类型", selection: $protocolType) {
-                        Text("SMB (NAS)").tag(SourceProtocol.smb)
-                        Text("WebDAV (流式直读)").tag(SourceProtocol.webdav)
-                        Text("Komga / OPDS-PSE").tag(SourceProtocol.opds)
-                        Text("Kavita (原生 API)").tag(SourceProtocol.kavita)
-                        Text("光鸭网盘 (扫码 / 短信登录)").tag(SourceProtocol.guangyapan)
+                        Text("SMB").tag(SourceProtocol.smb)
+                        Text("WebDAV").tag(SourceProtocol.webdav)
+                        Text("Komga / OPDS").tag(SourceProtocol.opds)
+                        Text("Kavita").tag(SourceProtocol.kavita)
+                        Text("光鸭网盘").tag(SourceProtocol.guangyapan)
                     }
                     TextField("显示名称（如 家庭 NAS / 光鸭网盘）", text: $name)
                 }

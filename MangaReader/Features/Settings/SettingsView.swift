@@ -44,7 +44,7 @@ struct SettingsView: View {
                 }
 
                 Toggle(isOn: $bindableSettings.autoScrapeMetadata) {
-                    Label("自动刮削外部元数据 (Bangumi / AniList)", systemImage: "sparkles.rectangle.stack")
+                    Label("自动刮削外部元数据", systemImage: "sparkles.rectangle.stack")
                 }
 
                 Button {
