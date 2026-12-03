@@ -81,7 +81,12 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
 
     private static func loadModel(customURL: URL?) -> MLModel? {
         let config = MLModelConfiguration()
-        config.computeUnits = .all // 优先 Apple Neural Engine (SPEC §7.5)
+        #if targetEnvironment(simulator)
+        // iOS 模拟器无 Apple Neural Engine，且模拟 GPU 执行 fp16 MIL 模型易输出全零黑图，强制走 CPU 保证正确
+        config.computeUnits = .cpuOnly
+        #else
+        config.computeUnits = .all // 真机优先 Apple Neural Engine (SPEC §7.5)
+        #endif
         if let url = customURL, let m = try? MLModel(contentsOf: url, configuration: config) {
             return m
         }
@@ -454,12 +459,15 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         let sH = array.strides[2].intValue
         let sW = array.strides[3].intValue
         var rgba = [UInt8](repeating: 255, count: width * height * 4)
+        var maxByte: UInt8 = 0
 
         @inline(__always)
         func toByte(_ v: Float) -> UInt8 {
             guard v.isFinite else { return 0 }
             let clamped = min(max(v, 0.0), 1.0)
-            return UInt8((clamped * 255.0 + 0.5))
+            let b = UInt8((clamped * 255.0 + 0.5))
+            if b > maxByte { maxByte = b }
+            return b
         }
 
         array.withUnsafeBytes { rawPtr in
@@ -506,6 +514,9 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
                 }
             }
         }
+
+        // 防护：若模型输出全黑（如模拟器 GPU fp16 异常），返回 nil 触发回退，避免渲染出黑屏页
+        guard maxByte > 2 else { return nil }
 
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
