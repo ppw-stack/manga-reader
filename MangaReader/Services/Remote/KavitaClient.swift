@@ -165,18 +165,83 @@ public struct KavitaSeriesDTO: Codable, Sendable, Equatable {
 }
 
 public struct KavitaPersonDTO: Codable, Sendable, Equatable {
-    public let name: String
+    public let id: Int?
+    public let name: String?
 }
 
 public struct KavitaTagDTO: Codable, Sendable, Equatable {
-    public let title: String
+    public let id: Int?
+    public let title: String?
+    public let name: String?
+
+    public var displayText: String? {
+        let raw = (title ?? name)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (raw?.isEmpty == false) ? raw : nil
+    }
 }
 
 public struct KavitaSeriesMetadataDTO: Codable, Sendable, Equatable {
     public let summary: String?
     public let writers: [KavitaPersonDTO]?
+    public let coverArtists: [KavitaPersonDTO]?
+    public let publishers: [KavitaPersonDTO]?
+    public let pencillers: [KavitaPersonDTO]?
+    public let inkers: [KavitaPersonDTO]?
+    public let colorists: [KavitaPersonDTO]?
+    public let translators: [KavitaPersonDTO]?
     public let genres: [KavitaTagDTO]?
     public let tags: [KavitaTagDTO]?
+    public let publicationStatus: Int?
+    public let releaseYear: Int?
+    public let language: String?
+
+    public var resolvedAuthor: String? {
+        let candidates: [[KavitaPersonDTO]?] = [
+            writers, pencillers, coverArtists, inkers, publishers, translators
+        ]
+        for group in candidates {
+            let names = (group ?? [])
+                .compactMap { $0.name?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if !names.isEmpty {
+                return Array(NSOrderedSet(array: names)).compactMap { $0 as? String }.joined(separator: " / ")
+            }
+        }
+        return nil
+    }
+
+    public var cleanedSummary: String {
+        guard let raw = summary else { return "" }
+        let stripped = raw
+            .replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return stripped
+    }
+
+    public var resolvedTags: [String] {
+        var result: [String] = []
+        for item in (genres ?? []) + (tags ?? []) {
+            if let text = item.displayText, !result.contains(text) {
+                result.append(text)
+            }
+        }
+        if let year = releaseYear, year > 0 {
+            let yearTag = "\(year)年"
+            if !result.contains(yearTag) { result.append(yearTag) }
+        }
+        return result
+    }
+
+    /// Kavita PublicationStatus: 0=Ongoing, 1=Hiatus, 2=Completed, 3=Cancelled, 4=Ended
+    public var isOngoingStatus: Bool? {
+        guard let status = publicationStatus else { return nil }
+        switch status {
+        case 0, 1: return true
+        case 2, 3, 4: return false
+        default: return nil
+        }
+    }
 }
 
 public struct KavitaChapterDTO: Codable, Sendable, Equatable {
@@ -185,6 +250,7 @@ public struct KavitaChapterDTO: Codable, Sendable, Equatable {
     public let number: String?
     public let title: String?
     public let titleName: String?
+    public let summary: String?
     public let pages: Int?
     public let pagesRead: Int?
     public let volumeId: Int?

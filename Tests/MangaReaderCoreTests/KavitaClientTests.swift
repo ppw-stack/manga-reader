@@ -79,5 +79,22 @@ final class KavitaClientTests: XCTestCase {
         XCTAssertEqual(volumes[0].chapters?.first?.id, 101)
         XCTAssertEqual(volumes[0].chapters?.first?.displayTitle, "第一话 启程")
         XCTAssertEqual(volumes[0].chapters?.first?.pages, 60)
+
+        let metaJSON = """
+        {
+          "summary": "<p>一段关于星际旅行的故事<br/>第二行</p>",
+          "writers": [],
+          "pencillers": [{"id": 2, "name": "荒川弘"}],
+          "genres": [{"id": 1, "title": "科幻"}, {"id": 2, "title": null}],
+          "tags": [{"id": 9, "title": "完结"}],
+          "publicationStatus": 2,
+          "releaseYear": 2024
+        }
+        """
+        let meta = try JSONDecoder().decode(KavitaSeriesMetadataDTO.self, from: Data(metaJSON.utf8))
+        XCTAssertEqual(meta.resolvedAuthor, "荒川弘")
+        XCTAssertEqual(meta.cleanedSummary, "一段关于星际旅行的故事\n第二行")
+        XCTAssertEqual(meta.resolvedTags, ["科幻", "完结", "2024年"])
+        XCTAssertEqual(meta.isOngoingStatus, false)
     }
 }

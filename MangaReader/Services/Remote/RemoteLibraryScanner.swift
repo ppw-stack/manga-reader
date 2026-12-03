@@ -716,29 +716,35 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
             let volumes = (try? await KavitaClient.shared.fetchVolumes(sourceID: sourceID, seriesId: kavitaSeries.id)) ?? []
             let meta = try? await KavitaClient.shared.fetchSeriesMetadata(sourceID: sourceID, seriesId: kavitaSeries.id)
 
-            let authorName = meta?.writers?.first?.name ?? "Kavita"
-            let summaryText = meta?.summary ?? ""
-            var tagList: [String] = []
-            if let genres = meta?.genres { tagList.append(contentsOf: genres.map(\.title)) }
-            if let tags = meta?.tags { tagList.append(contentsOf: tags.map(\.title)) }
+            let chapterFallbackSummary = volumes
+                .flatMap { $0.chapters ?? [] }
+                .compactMap { $0.summary?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty } ?? ""
+
+            let authorName = meta?.resolvedAuthor ?? "Kavita"
+            let summaryText = (meta?.cleanedSummary.isEmpty == false) ? (meta?.cleanedSummary ?? "") : chapterFallbackSummary
+            let tagList = meta?.resolvedTags ?? []
+            let isOngoing = meta?.isOngoingStatus ?? true
 
             let seriesModel: ComicSeries
             if let existing = seriesByKey[kavitaSeries.name] {
                 seriesModel = existing
                 if !summaryText.isEmpty { seriesModel.summary = summaryText }
                 if authorName != "Kavita" { seriesModel.author = authorName }
-                if !tagList.isEmpty { seriesModel.tags = Array(Set(tagList)).sorted() }
+                if !tagList.isEmpty { seriesModel.tags = tagList }
+                if let status = meta?.isOngoingStatus { seriesModel.isOngoing = status }
                 if seriesModel.remoteFolderURL == nil { seriesModel.remoteFolderURL = folderURL }
             } else {
                 seriesModel = ComicSeries(
                     title: kavitaSeries.name,
                     author: authorName,
                     summary: summaryText,
-                    tags: Array(Set(tagList)).sorted(),
+                    tags: tagList,
                     sourceType: .kavita,
                     sourceName: "\(sourceName) · Kavita",
                     remoteSourceID: sourceID,
-                    remoteFolderURL: folderURL
+                    remoteFolderURL: folderURL,
+                    isOngoing: isOngoing
                 )
                 context.insert(seriesModel)
                 seriesByKey[kavitaSeries.name] = seriesModel

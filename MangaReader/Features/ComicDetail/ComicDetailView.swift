@@ -85,10 +85,22 @@ struct ComicDetailView: View {
                     } label: {
                         Label("加入合集", systemImage: "folder.badge.plus")
                     }
+                    if series.sourceType == .kavita {
+                        Button {
+                            Task { await refreshKavitaMetadata() }
+                        } label: {
+                            Label("刷新 Kavita 元数据", systemImage: "arrow.clockwise")
+                        }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .foregroundStyle(ThemeTokens.textPrimary)
                 }
+            }
+        }
+        .task {
+            if series.sourceType == .kavita && (series.summary.isEmpty || series.author == "Kavita" || series.tags.isEmpty) {
+                await refreshKavitaMetadata()
             }
         }
         .sheet(isPresented: $showCollectionSheet) {
@@ -558,6 +570,44 @@ struct ComicDetailView: View {
                 volumeDownloadProgress.removeValue(forKey: volID)
             }
             return false
+        }
+    }
+
+    /// 从 Kavita 服务端拉取并更新当前系列的作者、简介、标签、连载状态与封面
+    @MainActor
+    private func refreshKavitaMetadata() async {
+        guard series.sourceType == .kavita else { return }
+        let sampleRemotePath = series.volumes.compactMap(\.remotePath).first
+        guard let remotePath = sampleRemotePath,
+              let route = KavitaURLCodec.parse(remotePath) else { return }
+
+        let sourceID: UUID
+        let seriesId: Int
+        switch route {
+        case .chapter(let sid, _, let serId, _, _, _):
+            sourceID = sid
+            seriesId = serId
+        case .series(let sid, _, let serId):
+            sourceID = sid
+            seriesId = serId
+        default:
+            return
+        }
+
+        if let meta = try? await KavitaClient.shared.fetchSeriesMetadata(sourceID: sourceID, seriesId: seriesId) {
+            if let author = meta.resolvedAuthor {
+                series.author = author
+            }
+            if !meta.cleanedSummary.isEmpty {
+                series.summary = meta.cleanedSummary
+            }
+            if !meta.resolvedTags.isEmpty {
+                series.tags = meta.resolvedTags
+            }
+            if let ongoing = meta.isOngoingStatus {
+                series.isOngoing = ongoing
+            }
+            try? modelContext.save()
         }
     }
 }
