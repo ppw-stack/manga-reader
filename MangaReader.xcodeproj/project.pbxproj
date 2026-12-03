@@ -38,7 +38,6 @@
 		92DB01E585F978342F685355 /* RTLProgressSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 961B41DADF6418A0DCB3A8C2 /* RTLProgressSlider.swift */; };
 		9936B3B13E1600E771DD679D /* WiFiTransferServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 659E00A313BE657919A2043B /* WiFiTransferServer.swift */; };
 		9E76BE2C59D5426F17939E12 /* RemoteZipArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B592002545E516908F196AA7 /* RemoteZipArchiveReader.swift */; };
-		A0F61079EE8D04487B0D1ACB /* CloudDriveClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2824CB8A0F4E22E1F7075455 /* CloudDriveClient.swift */; };
 		A4FEB72FA2B6E86E903B223F /* ReaderInputController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F529198EA6A84D4283A666F /* ReaderInputController.swift */; };
 		A6A783FF406713825891E7B5 /* SampleCovers in Resources */ = {isa = PBXBuildFile; fileRef = 64A14DFDDE8018827F37DF5B /* SampleCovers */; };
 		A9A9E48E0E941DBDEEA622B0 /* ZipArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BC53565B73C2F7B9B7A590C /* ZipArchiveReader.swift */; };
@@ -87,7 +86,6 @@
 		157B2E2D3E1E0D04B6B3D838 /* MangaReader.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MangaReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		16AF7D557EE68D9371DE4977 /* MangaReaderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MangaReaderApp.swift; sourceTree = "<group>"; };
 		1830162AF984FB9F4CFCA170 /* ComicVolume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicVolume.swift; sourceTree = "<group>"; };
-		2824CB8A0F4E22E1F7075455 /* CloudDriveClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDriveClient.swift; sourceTree = "<group>"; };
 		28CBC13810F70ED5329B2725 /* PDFArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFArchiveReader.swift; sourceTree = "<group>"; };
 		2CCED9B3D3EC79C2D48889B9 /* ThemeTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeTokens.swift; sourceTree = "<group>"; };
 		2D8AA7AEEC337DE6C61772F4 /* ComicImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicImporter.swift; sourceTree = "<group>"; };
@@ -370,7 +368,6 @@
 		ED53D429D3A6002EB54E3958 /* Remote */ = {
 			isa = PBXGroup;
 			children = (
-				2824CB8A0F4E22E1F7075455 /* CloudDriveClient.swift */,
 				A8F5C486F963BCAB5DFC8EF4 /* DownloadManager.swift */,
 				2FB62128224FB943861CDF2F /* GuangYaPanAuthService.swift */,
 				31E57FEC1576FA6D77D80438 /* GuangYaPanClient.swift */,
@@ -469,7 +466,6 @@
 				FC212A31519FD9AAC2771326 /* BiometricAuthService.swift in Sources */,
 				B8832501BFF9BB21FA8EE0F8 /* BookshelfView.swift in Sources */,
 				0B52E216818A2381DCAA3B83 /* BorderCropDetector.swift in Sources */,
-				A0F61079EE8D04487B0D1ACB /* CloudDriveClient.swift in Sources */,
 				5819E0110516A94DDA47539F /* ComicDetailView.swift in Sources */,
 				576F771D37F1DA40EF5D9D38 /* ComicImporter.swift in Sources */,
 				F369F7B17C1327C5BA46FFA9 /* ComicInfoParser.swift in Sources */,

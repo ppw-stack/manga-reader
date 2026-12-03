@@ -74,34 +74,6 @@ final class Phase3ServicesTests: XCTestCase {
         XCTAssertEqual(ltrController.resolveAction(for: .gamepadButtonY), .toggleHUD)
     }
 
-    // MARK: - 4. 国内网盘 OpenAPI OAuth2 PKCE + HTTP Range 请求
-
-    func testCloudDriveOAuthPKCEAndRangeRequest() throws {
-        let config = CloudDriveOAuthConfig(
-            provider: .aliyun,
-            clientID: "test-client-id",
-            redirectURI: "mangareader://oauth/aliyun",
-            scope: "user:base,file:all:read"
-        )
-        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
-        let authURL = try XCTUnwrap(CloudDriveClient.buildAuthorizationURL(config: config, codeVerifier: verifier))
-        let comps = try XCTUnwrap(URLComponents(url: authURL, resolvingAgainstBaseURL: false))
-        let queryDict = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-
-        XCTAssertEqual(queryDict["client_id"], "test-client-id")
-        XCTAssertEqual(queryDict["code_challenge_method"], "S256")
-        XCTAssertEqual(queryDict["code_challenge"], "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
-
-        let client = CloudDriveClient()
-        let req = client.makeStreamingRangeRequest(
-            downloadURL: URL(string: "https://openapi.alipan.com/download/file123")!,
-            range: 1024...2047,
-            accessToken: "token_xyz"
-        )
-        XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer token_xyz")
-        XCTAssertEqual(req.value(forHTTPHeaderField: "Range"), "bytes=1024-2047")
-    }
-
     // MARK: - 5. 3×3 九宫格翻页热区解析 (Sprint 1)
 
     func testTapZoneResolverPresets() {

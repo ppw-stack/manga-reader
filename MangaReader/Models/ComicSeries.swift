@@ -29,8 +29,6 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
     case webdav
     case opds
     case icloud
-    case aliyun
-    case baidu
     case guangyapan
 
     public var displayName: String {
@@ -40,8 +38,6 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
         case .webdav: return "WebDAV"
         case .opds: return "OPDS / Komga"
         case .icloud: return "iCloud Drive"
-        case .aliyun: return "阿里云盘"
-        case .baidu: return "百度网盘"
         case .guangyapan: return "光鸭网盘"
         }
     }
@@ -53,8 +49,6 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
         case .webdav: return "WebDAV"
         case .opds: return "Komga"
         case .icloud: return "iCloud"
-        case .aliyun: return "云盘"
-        case .baidu: return "网盘"
         case .guangyapan: return "光鸭"
         }
     }
@@ -66,8 +60,6 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
         case .webdav: return "globe"
         case .opds: return "books.vertical"
         case .icloud: return "icloud"
-        case .aliyun: return "cloud"
-        case .baidu: return "externaldrive.badge.icloud"
         case .guangyapan: return "cloud.fill"
         }
     }

@@ -89,7 +89,7 @@ public enum RemoteConnectivityTester {
             }
             return .authRequired(latencyMs: 1)
 
-        case .aliyun, .baidu, .local:
+        case .local:
             return .online(latencyMs: 15)
         }
     }

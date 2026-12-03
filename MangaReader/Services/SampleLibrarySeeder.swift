@@ -241,24 +241,6 @@ public enum SampleLibrarySeeder {
                 lastSyncedAt: Date(),
                 isOnline: true,
                 capabilities: ["按需下载", "系统托管"]
-            ),
-            RemoteSource(
-                name: "阿里云盘",
-                protocolType: .aliyun,
-                hostURL: "openapi://alipan/Comics",
-                rootFolderPath: "/漫画收藏",
-                lastSyncedAt: Date(),
-                isOnline: true,
-                capabilities: ["免下载直读 CBZ"]
-            ),
-            RemoteSource(
-                name: "百度网盘",
-                protocolType: .baidu,
-                hostURL: "openapi://baidupan/Comics",
-                rootFolderPath: "/我的漫画",
-                lastSyncedAt: Date(),
-                isOnline: true,
-                capabilities: ["免下载直读 CBZ"]
             )
         ]
         for source in sources {
