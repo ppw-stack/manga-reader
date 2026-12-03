@@ -83,6 +83,12 @@ public enum RemoteConnectivityTester {
         case .icloud:
             return .online(latencyMs: 1)
 
+        case .guangyapan:
+            if let raw = password, let cred = try? GuangYaPanCredential.fromJSONString(raw) {
+                return await GuangYaPanClient.shared.testConnection(credential: cred)
+            }
+            return .authRequired(latencyMs: 1)
+
         case .aliyun, .baidu, .local:
             return .online(latencyMs: 15)
         }

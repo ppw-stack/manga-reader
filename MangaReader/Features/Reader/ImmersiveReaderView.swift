@@ -861,6 +861,49 @@ struct ImmersiveReaderView: View {
             return
         }
 
+        // 若无本地缓存且 remotePath 是 guangyapan:// URL：换取临时签名直链 -> CBZ 走 HTTP Range 流式直读，PDF/CBR 下载至临时缓存
+        if let remoteStr = volume.remotePath,
+           let parsed = GuangYaPanURLCodec.parse(remoteStr) {
+            let fmt = volume.fileFormat.uppercased()
+            Task {
+                do {
+                    let signedURL = try await GuangYaPanClient.shared.fetchDownloadURL(
+                        sourceID: parsed.sourceID,
+                        fileID: parsed.fileID
+                    )
+                    if fmt == "CBZ" || fmt == "ZIP" {
+                        let reader = try await RemoteZipArchiveReader.open(url: signedURL, authHeader: nil)
+                        await MainActor.run {
+                            remoteZipReader = reader
+                            if reader.pageCount > 0 {
+                                volume.totalPages = reader.pageCount
+                                volume.currentPage = min(volume.currentPage, reader.pageCount)
+                            }
+                            loadVisiblePages()
+                        }
+                    } else {
+                        let dest = try await DownloadManager.shared.download(
+                            from: signedURL,
+                            suggestedFilename: "\(volume.id.uuidString).\(fmt.lowercased())",
+                            authHeader: nil,
+                            toTemporaryCache: true
+                        )
+                        await MainActor.run {
+                            volume.localCachePath = dest.path
+                            try? modelContext.save()
+                            openArchiveIfLocal()
+                            loadVisiblePages()
+                        }
+                    }
+                } catch {
+                    await MainActor.run {
+                        remoteStreamError = error.localizedDescription
+                    }
+                }
+            }
+            return
+        }
+
         // 若无本地缓存且 remotePath 是 smb:// URL：CBZ/ZIP 走流式直读，PDF/CBR 自动下载至临时缓存后打开
         if let remoteStr = volume.remotePath,
            remoteStr.lowercased().hasPrefix("smb://") {

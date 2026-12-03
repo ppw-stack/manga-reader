@@ -478,7 +478,25 @@ struct ComicDetailView: View {
         await MainActor.run { volumeDownloadProgress[volID] = 0.01 }
 
         do {
-            if remoteStr.lowercased().hasPrefix("smb://") {
+            if let parsed = GuangYaPanURLCodec.parse(remoteStr) {
+                let signedURL = try await GuangYaPanClient.shared.fetchDownloadURL(
+                    sourceID: parsed.sourceID,
+                    fileID: parsed.fileID
+                )
+                let downloaded = try await DownloadManager.shared.download(
+                    from: signedURL,
+                    suggestedFilename: destURL.lastPathComponent,
+                    authHeader: nil,
+                    toTemporaryCache: false,
+                    onProgress: { ratio in
+                        Task { @MainActor in volumeDownloadProgress[volID] = ratio }
+                    }
+                )
+                if downloaded != destURL {
+                    try? FileManager.default.removeItem(at: destURL)
+                    try? FileManager.default.moveItem(at: downloaded, to: destURL)
+                }
+            } else if remoteStr.lowercased().hasPrefix("smb://") {
                 try await SMBClient().downloadFile(
                     urlString: remoteStr,
                     username: username,

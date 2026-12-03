@@ -343,7 +343,13 @@ struct RemoteLibraryView: View {
 
             Spacer(minLength: 4)
 
-            if let firstCap = source.capabilities.first {
+            if !source.libraryFolders.isEmpty {
+                PillBadge(
+                    text: "\(source.libraryFolders.count) 目录",
+                    foreground: ThemeTokens.statusSuccess,
+                    background: ThemeTokens.statusSuccess.opacity(0.14)
+                )
+            } else if let firstCap = source.capabilities.first {
                 PillBadge(text: firstCap)
             }
 
@@ -448,38 +454,75 @@ struct AddRemoteSourceSheet: View {
     @Environment(\.modelContext) private var modelContext
 
     @State private var name = ""
-    @State private var protocolType: SourceProtocol = .webdav
+    @State private var protocolType: SourceProtocol = .smb
     @State private var hostURL = ""
     @State private var username = ""
     @State private var password = ""
     @State private var rootPath = "/"
     @State private var isTesting = false
     @State private var testResult: ConnectivityResult?
+    @State private var showGuangYaLoginSheet = false
+    @State private var guangYaCredential: GuangYaPanCredential?
+
+    private var canSave: Bool {
+        if protocolType == .guangyapan {
+            return guangYaCredential != nil
+        }
+        return !hostURL.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("协议与名称") {
                     Picker("协议类型", selection: $protocolType) {
+                        Text("SMB (NAS)").tag(SourceProtocol.smb)
                         Text("WebDAV (流式直读)").tag(SourceProtocol.webdav)
                         Text("Komga / OPDS-PSE").tag(SourceProtocol.opds)
-                        Text("SMB (NAS)").tag(SourceProtocol.smb)
+                        Text("光鸭网盘 (扫码 / 短信登录)").tag(SourceProtocol.guangyapan)
+                        Text("阿里云盘 (OpenAPI)").tag(SourceProtocol.aliyun)
+                        Text("百度网盘 (OpenAPI)").tag(SourceProtocol.baidu)
                     }
-                    TextField("显示名称（如 家庭 NAS WebDAV）", text: $name)
+                    TextField("显示名称（如 家庭 NAS / 光鸭网盘）", text: $name)
                 }
 
-                Section("服务器地址") {
-                    TextField("https://nas.local:5006/Comics", text: $hostURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("默认根目录", text: $rootPath)
-                        .textInputAutocapitalization(.never)
-                }
+                if protocolType == .guangyapan {
+                    Section("光鸭网盘授权") {
+                        Button {
+                            showGuangYaLoginSheet = true
+                        } label: {
+                            HStack {
+                                Label(
+                                    guangYaCredential == nil ? "扫码或短信验证码登录" : "已获取光鸭登录凭证（点击重新登录）",
+                                    systemImage: guangYaCredential == nil ? "qrcode.viewfinder" : "checkmark.shield.fill"
+                                )
+                                .foregroundStyle(guangYaCredential == nil ? ThemeTokens.accentPrimary : ThemeTokens.statusSuccess)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(ThemeTokens.textMuted)
+                            }
+                        }
 
-                Section("认证信息（安全存入 Keychain）") {
-                    TextField("用户名（可选）", text: $username)
-                        .textInputAutocapitalization(.never)
-                    SecureField("密码 / API Key", text: $password)
+                        if let cred = guangYaCredential {
+                            LabeledContent("身份模式", value: cred.isClientMode ? "客户端身份（支持大文件直链）" : "Web 身份")
+                            LabeledContent("自动续期", value: cred.refreshToken.isEmpty ? "无 Refresh Token" : "已启用")
+                        }
+                    }
+                } else {
+                    Section("服务器地址") {
+                        TextField(protocolType == .smb ? "smb://192.168.1.10" : "https://nas.local:5006/Comics", text: $hostURL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        TextField("默认根目录", text: $rootPath)
+                            .textInputAutocapitalization(.never)
+                    }
+
+                    Section("认证信息（安全存入 Keychain）") {
+                        TextField("用户名（可选）", text: $username)
+                            .textInputAutocapitalization(.never)
+                        SecureField("密码 / API Key", text: $password)
+                    }
                 }
 
                 Section {
@@ -492,7 +535,7 @@ struct AddRemoteSourceSheet: View {
                             if isTesting { ProgressView() }
                         }
                     }
-                    .disabled(isTesting || hostURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(isTesting || !canSave)
 
                     if let testResult {
                         Text(testResult.statusDescription)
@@ -509,16 +552,25 @@ struct AddRemoteSourceSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
+                        let sourceID = UUID()
                         let capabilities: [String] = switch protocolType {
                         case .webdav: ["HTTP Range", "流式直读"]
                         case .opds: ["OPDS-PSE", "流式直读"]
                         case .smb: ["SMB 3.0", "局域网"]
+                        case .guangyapan: ["免下载直读 CBZ", "扫码/短信"]
                         default: ["流式直读"]
                         }
+                        let finalHostURL: String
+                        if protocolType == .guangyapan {
+                            finalHostURL = GuangYaPanURLCodec.makeURL(sourceID: sourceID, fileID: "root")
+                        } else {
+                            finalHostURL = hostURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
                         let source = RemoteSource(
+                            id: sourceID,
                             name: name.isEmpty ? protocolType.displayName : name,
                             protocolType: protocolType,
-                            hostURL: hostURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                            hostURL: finalHostURL,
                             username: username.isEmpty ? nil : username,
                             rootFolderPath: rootPath,
                             lastSyncedAt: Date(),
@@ -526,14 +578,23 @@ struct AddRemoteSourceSheet: View {
                             latencyMs: testResult?.latencyMs,
                             capabilities: capabilities
                         )
-                        if !password.isEmpty {
-                            try? KeychainService.shared.saveSecret(password, forAccount: source.id.uuidString)
+                        if protocolType == .guangyapan, let cred = guangYaCredential {
+                            try? GuangYaPanClient.shared.saveCredential(cred, forSourceID: sourceID)
+                        } else if !password.isEmpty {
+                            try? KeychainService.shared.saveSecret(password, forAccount: sourceID.uuidString)
                         }
                         modelContext.insert(source)
                         try? modelContext.save()
                         dismiss()
                     }
-                    .disabled(hostURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(!canSave)
+                }
+            }
+            .sheet(isPresented: $showGuangYaLoginSheet) {
+                GuangYaPanLoginSheet { cred in
+                    guangYaCredential = cred
+                    if name.isEmpty { name = "光鸭网盘" }
+                    runConnectivityTest()
                 }
             }
         }
@@ -545,12 +606,14 @@ struct AddRemoteSourceSheet: View {
         let targetURL = hostURL
         let proto = protocolType
         let user = username.isEmpty ? nil : username
-        let pass = password.isEmpty ? nil : password
+        let pass: String? = (proto == .guangyapan)
+            ? (try? guangYaCredential?.toJSONString())
+            : (password.isEmpty ? nil : password)
 
         Task {
             let result = await RemoteConnectivityTester.test(
                 protocolType: proto,
-                hostURLString: targetURL,
+                hostURLString: proto == .guangyapan ? "https://api.guangyapan.com" : targetURL,
                 username: user,
                 password: pass
             )
@@ -934,8 +997,8 @@ struct RemoteDirectoryBrowserView: View {
 
         guard let resolvedURL else { return }
 
-        // WebDAV / SMB 的 CBZ / ZIP 均支持局部字节流真·流式直读，无需下载整包
-        if (source.protocolType == .webdav || source.protocolType == .smb)
+        // WebDAV / SMB / 光鸭网盘 的 CBZ / ZIP 均支持局部字节流真·流式直读，无需下载整包
+        if (source.protocolType == .webdav || source.protocolType == .smb || source.protocolType == .guangyapan)
             && (item.fileFormat == "CBZ" || item.fileFormat == "ZIP") {
             let vol = ComicVolume(
                 title: item.name,
@@ -964,7 +1027,18 @@ struct RemoteDirectoryBrowserView: View {
         Task {
             do {
                 let localURL: URL
-                if proto == .smb {
+                if proto == .guangyapan, let parsed = GuangYaPanURLCodec.parse(url.absoluteString) {
+                    let signedURL = try await GuangYaPanClient.shared.fetchDownloadURL(
+                        sourceID: parsed.sourceID,
+                        fileID: parsed.fileID
+                    )
+                    localURL = try await downloadManager.download(
+                        from: signedURL,
+                        suggestedFilename: item.name,
+                        authHeader: nil,
+                        toTemporaryCache: false
+                    )
+                } else if proto == .smb {
                     StorageManager.shared.ensureDirectoriesExist()
                     let safeName = (item.name as NSString).lastPathComponent
                     let dest = StorageManager.shared.localComicsDirectory.appendingPathComponent(safeName)
@@ -1074,6 +1148,17 @@ struct RemoteDirectoryBrowserView: View {
                         urlString: url.absoluteString,
                         username: username,
                         password: password
+                    )
+                    await MainActor.run {
+                        items = list
+                        isLoading = false
+                    }
+                case .guangyapan:
+                    let parsed = GuangYaPanURLCodec.parse(url.absoluteString)
+                    let folderID = parsed?.fileID ?? ""
+                    let list = try await GuangYaPanClient.shared.listDirectory(
+                        sourceID: source.id,
+                        folderID: folderID
                     )
                     await MainActor.run {
                         items = list

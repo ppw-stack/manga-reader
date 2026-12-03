@@ -66,7 +66,7 @@ public final class RemoteSource {
 
     public var isCloudDrive: Bool {
         switch protocolType {
-        case .icloud, .aliyun, .baidu: return true
+        case .icloud, .aliyun, .baidu, .guangyapan: return true
         default: return false
         }
     }

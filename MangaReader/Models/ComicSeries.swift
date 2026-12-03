@@ -31,6 +31,7 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
     case icloud
     case aliyun
     case baidu
+    case guangyapan
 
     public var displayName: String {
         switch self {
@@ -41,6 +42,7 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
         case .icloud: return "iCloud Drive"
         case .aliyun: return "阿里云盘"
         case .baidu: return "百度网盘"
+        case .guangyapan: return "光鸭网盘"
         }
     }
 
@@ -53,6 +55,7 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
         case .icloud: return "iCloud"
         case .aliyun: return "云盘"
         case .baidu: return "网盘"
+        case .guangyapan: return "光鸭"
         }
     }
 
@@ -65,6 +68,7 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
         case .icloud: return "icloud"
         case .aliyun: return "cloud"
         case .baidu: return "externaldrive.badge.icloud"
+        case .guangyapan: return "cloud.fill"
         }
     }
 }

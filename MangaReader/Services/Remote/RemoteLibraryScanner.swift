@@ -291,6 +291,12 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                 username: username,
                 password: password
             )
+        case .guangyapan:
+            guard let parsed = GuangYaPanURLCodec.parse(folderURLString) else { return [] }
+            entries = try await GuangYaPanClient.shared.listDirectory(
+                sourceID: parsed.sourceID,
+                folderID: parsed.fileID
+            )
         case .webdav:
             guard let url = URL(string: folderURLString) else { return [] }
             entries = try await WebDAVClient().listDirectory(url: url, username: username, password: password)
@@ -316,6 +322,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
         for entry in entries {
             let resolvedURL: String
             if entry.href.lowercased().hasPrefix("smb://")
+                || entry.href.lowercased().hasPrefix("guangyapan://")
                 || entry.href.lowercased().hasPrefix("http://")
                 || entry.href.lowercased().hasPrefix("https://") {
                 resolvedURL = entry.href
@@ -366,7 +373,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
         let srcDesc = FetchDescriptor<RemoteSource>(predicate: #Predicate { $0.id == sourceID })
         guard let source = (try? context.fetch(srcDesc))?.first else { return }
         let proto = source.protocolType
-        guard proto == .smb || proto == .webdav else { return }
+        guard proto == .smb || proto == .webdav || proto == .guangyapan else { return }
 
         let username = source.username
         let password = KeychainService.shared.loadSecret(forAccount: sourceID.uuidString)
@@ -438,6 +445,14 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                     : nil
                 let reader = try await RemoteZipArchiveReader.open(url: url, authHeader: auth)
                 return reader.pageCount
+            case .guangyapan:
+                guard let parsed = GuangYaPanURLCodec.parse(remotePath) else { return nil }
+                let signedURL = try await GuangYaPanClient.shared.fetchDownloadURL(
+                    sourceID: parsed.sourceID,
+                    fileID: parsed.fileID
+                )
+                let reader = try await RemoteZipArchiveReader.open(url: signedURL, authHeader: nil)
+                return reader.pageCount
             default:
                 return nil
             }
@@ -456,7 +471,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
         password: String?,
         context: ModelContext
     ) {
-        guard protocolType == .smb || protocolType == .webdav else { return }
+        guard protocolType == .smb || protocolType == .webdav || protocolType == .guangyapan else { return }
         let descriptor = FetchDescriptor<ComicSeries>(predicate: #Predicate { $0.remoteSourceID == sourceID })
         guard let seriesList = try? context.fetch(descriptor) else { return }
 
@@ -569,6 +584,18 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                     ? WebDAVClient.makeBasicAuthHeader(username: username!, password: password!)
                     : nil
                 let reader = try await RemoteZipArchiveReader.open(url: url, authHeader: auth)
+                pageCount = reader.pageCount
+                if reader.pageCount > 0 {
+                    firstPageData = try? await reader.readImageData(at: 0)
+                }
+                xmlData = try? await reader.readComicInfoData()
+            case .guangyapan:
+                guard let parsed = GuangYaPanURLCodec.parse(remotePath) else { return nil }
+                let signedURL = try await GuangYaPanClient.shared.fetchDownloadURL(
+                    sourceID: parsed.sourceID,
+                    fileID: parsed.fileID
+                )
+                let reader = try await RemoteZipArchiveReader.open(url: signedURL, authHeader: nil)
                 pageCount = reader.pageCount
                 if reader.pageCount > 0 {
                     firstPageData = try? await reader.readImageData(at: 0)
