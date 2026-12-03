@@ -28,6 +28,7 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
     case smb
     case webdav
     case opds
+    case kavita
     case icloud
     case guangyapan
 
@@ -37,6 +38,7 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
         case .smb: return "SMB"
         case .webdav: return "WebDAV"
         case .opds: return "OPDS / Komga"
+        case .kavita: return "Kavita"
         case .icloud: return "iCloud Drive"
         case .guangyapan: return "光鸭网盘"
         }
@@ -48,6 +50,7 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
         case .smb: return "NAS"
         case .webdav: return "WebDAV"
         case .opds: return "Komga"
+        case .kavita: return "Kavita"
         case .icloud: return "iCloud"
         case .guangyapan: return "光鸭"
         }
@@ -59,6 +62,7 @@ public enum SourceProtocol: String, Codable, CaseIterable, Sendable {
         case .smb: return "server.rack"
         case .webdav: return "globe"
         case .opds: return "books.vertical"
+        case .kavita: return "books.vertical.fill"
         case .icloud: return "icloud"
         case .guangyapan: return "cloud.fill"
         }

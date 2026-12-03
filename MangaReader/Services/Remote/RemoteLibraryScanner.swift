@@ -112,6 +112,20 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
         let password = KeychainService.shared.loadSecret(forAccount: sourceID.uuidString)
 
         do {
+            if proto == .kavita {
+                let result = try await scanKavitaFolder(
+                    source: source,
+                    folderURL: folderURL,
+                    context: context
+                )
+                source.lastSyncedAt = Date()
+                try? context.save()
+                lastSummary = "Kavita 同步完成：发现 \(result.discoveredFiles) 话，新增 \(result.addedSeries) 部作品 · \(result.addedVolumes) 卷"
+                statusText = ""
+                isScanning = false
+                return result
+            }
+
             let discovered = try await collectFilesRecursively(
                 protocolType: proto,
                 folderURLString: folderURL,
@@ -643,5 +657,162 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
             return Double(title[range])
         }
         return nil
+    }
+
+    /// Kavita 原生结构化同步：直接拉取系列、卷话、元数据、准确页数、进度与真实封面
+    @MainActor
+    private func scanKavitaFolder(
+        source: RemoteSource,
+        folderURL: String,
+        context: ModelContext
+    ) async throws -> RemoteScanResult {
+        guard let route = KavitaURLCodec.parse(folderURL) else {
+            throw KavitaError.invalidServerURL(folderURL)
+        }
+        let sourceID = source.id
+        let sourceName = source.name
+
+        var targetSeries: [KavitaSeriesDTO] = []
+        switch route {
+        case .libraries:
+            let libs = try await KavitaClient.shared.fetchLibraries(sourceID: sourceID)
+            for lib in libs {
+                statusText = "正在拉取 Kavita 书库：\(lib.name)..."
+                let list = try await KavitaClient.shared.fetchSeries(sourceID: sourceID, libraryId: lib.id)
+                targetSeries.append(contentsOf: list)
+            }
+        case .library(_, let libraryId):
+            statusText = "正在拉取 Kavita 系列列表..."
+            targetSeries = try await KavitaClient.shared.fetchSeries(sourceID: sourceID, libraryId: libraryId)
+        case .series(_, _, let seriesId):
+            statusText = "正在拉取 Kavita 系列详情..."
+            let detail = try await KavitaClient.shared.fetchSeriesDetail(sourceID: sourceID, seriesId: seriesId)
+            targetSeries = [detail]
+        case .chapter:
+            return RemoteScanResult(discoveredFiles: 0, addedSeries: 0, addedVolumes: 0)
+        }
+
+        let existingSeriesList = (try? context.fetch(FetchDescriptor<ComicSeries>())) ?? []
+        let existingVolumesList = (try? context.fetch(FetchDescriptor<ComicVolume>())) ?? []
+
+        var seriesByKey: [String: ComicSeries] = [:]
+        for s in existingSeriesList where s.remoteSourceID == sourceID {
+            seriesByKey[s.title] = s
+        }
+        var volumesByRemotePath: [String: ComicVolume] = [:]
+        for vol in existingVolumesList {
+            if let path = vol.remotePath {
+                volumesByRemotePath[path] = vol
+            }
+        }
+
+        var discoveredChapters = 0
+        var addedSeries = 0
+        var addedVolumes = 0
+        let storageRef = self.storage
+
+        for kavitaSeries in targetSeries {
+            statusText = "正在同步：\(kavitaSeries.name)..."
+            let volumes = (try? await KavitaClient.shared.fetchVolumes(sourceID: sourceID, seriesId: kavitaSeries.id)) ?? []
+            let meta = try? await KavitaClient.shared.fetchSeriesMetadata(sourceID: sourceID, seriesId: kavitaSeries.id)
+
+            let authorName = meta?.writers?.first?.name ?? "Kavita"
+            let summaryText = meta?.summary ?? ""
+            var tagList: [String] = []
+            if let genres = meta?.genres { tagList.append(contentsOf: genres.map(\.title)) }
+            if let tags = meta?.tags { tagList.append(contentsOf: tags.map(\.title)) }
+
+            let seriesModel: ComicSeries
+            if let existing = seriesByKey[kavitaSeries.name] {
+                seriesModel = existing
+                if !summaryText.isEmpty { seriesModel.summary = summaryText }
+                if authorName != "Kavita" { seriesModel.author = authorName }
+                if !tagList.isEmpty { seriesModel.tags = Array(Set(tagList)).sorted() }
+                if seriesModel.remoteFolderURL == nil { seriesModel.remoteFolderURL = folderURL }
+            } else {
+                seriesModel = ComicSeries(
+                    title: kavitaSeries.name,
+                    author: authorName,
+                    summary: summaryText,
+                    tags: Array(Set(tagList)).sorted(),
+                    sourceType: .kavita,
+                    sourceName: "\(sourceName) · Kavita",
+                    remoteSourceID: sourceID,
+                    remoteFolderURL: folderURL
+                )
+                context.insert(seriesModel)
+                seriesByKey[kavitaSeries.name] = seriesModel
+                addedSeries += 1
+            }
+
+            // 拉取并缓存系列真实封面
+            let needsCover = seriesModel.coverCachePath.map { !FileManager.default.fileExists(atPath: $0) } ?? true
+            if needsCover,
+               let coverData = try? await KavitaClient.shared.fetchSeriesCoverData(sourceID: sourceID, seriesId: kavitaSeries.id),
+               let cg = ImageIODecoder.downsample(data: coverData, maxPixelSize: 600),
+               let savedPath = Self.saveThumbnail(cg, storage: storageRef) {
+                seriesModel.coverCachePath = savedPath
+            }
+
+            var chapterSeq = 1.0
+            for kavitaVol in volumes {
+                let chapters = kavitaVol.chapters ?? []
+                for chapter in chapters {
+                    discoveredChapters += 1
+                    discoveredCount = discoveredChapters
+                    let totalPages = max(1, chapter.pages ?? kavitaVol.pages ?? 1)
+                    let remoteLocalPage = KavitaProgressMapper.toLocalPage(
+                        kavitaPageNum: chapter.pagesRead ?? 0,
+                        totalPages: totalPages
+                    )
+                    let remotePath = KavitaURLCodec.makeURL(
+                        .chapter(
+                            sourceID: sourceID,
+                            libraryId: kavitaSeries.libraryId,
+                            seriesId: kavitaSeries.id,
+                            volumeId: kavitaVol.id,
+                            chapterId: chapter.id,
+                            pages: totalPages
+                        )
+                    )
+                    let title: String
+                    if chapters.count == 1, let volName = kavitaVol.name, !volName.isEmpty, volName != "0" {
+                        title = volName
+                    } else {
+                        title = chapter.displayTitle
+                    }
+
+                    if let existingVol = volumesByRemotePath[remotePath] {
+                        existingVol.totalPages = totalPages
+                        existingVol.currentPage = min(max(existingVol.currentPage, remoteLocalPage), totalPages)
+                    } else {
+                        let volNum = Double(chapter.number ?? "") ?? kavitaVol.minNumber ?? kavitaVol.number ?? chapterSeq
+                        let newVol = ComicVolume(
+                            title: title,
+                            volumeNumber: volNum,
+                            fileFormat: "KAVITA",
+                            fileSizeBytes: 0,
+                            remotePath: remotePath,
+                            remoteSourceID: sourceID,
+                            totalPages: totalPages,
+                            currentPage: remoteLocalPage,
+                            series: seriesModel
+                        )
+                        context.insert(newVol)
+                        seriesModel.volumes.append(newVol)
+                        volumesByRemotePath[remotePath] = newVol
+                        addedVolumes += 1
+                    }
+                    chapterSeq += 1
+                }
+            }
+        }
+
+        try? context.save()
+        return RemoteScanResult(
+            discoveredFiles: discoveredChapters,
+            addedSeries: addedSeries,
+            addedVolumes: addedVolumes
+        )
     }
 }

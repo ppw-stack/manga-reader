@@ -59,7 +59,7 @@ public final class RemoteSource {
 
     public var isSelfHosted: Bool {
         switch protocolType {
-        case .smb, .webdav, .opds: return true
+        case .smb, .webdav, .opds, .kavita: return true
         default: return false
         }
     }

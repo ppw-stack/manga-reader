@@ -463,10 +463,28 @@ struct AddRemoteSourceSheet: View {
     @State private var testResult: ConnectivityResult?
     @State private var showGuangYaLoginSheet = false
     @State private var guangYaCredential: GuangYaPanCredential?
+    @State private var kavitaAuthMode: KavitaAuthMode = .apiKey
+    @State private var kavitaAPIKey = ""
+    @State private var kavitaCredential: KavitaCredential?
+    @State private var isSaving = false
+
+    private enum KavitaAuthMode: String, CaseIterable {
+        case apiKey = "API Key（推荐）"
+        case password = "账号密码"
+    }
 
     private var canSave: Bool {
         if protocolType == .guangyapan {
             return guangYaCredential != nil
+        }
+        if protocolType == .kavita {
+            let hasHost = !hostURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            switch kavitaAuthMode {
+            case .apiKey:
+                return hasHost && !kavitaAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            case .password:
+                return hasHost && !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty
+            }
         }
         return !hostURL.trimmingCharacters(in: .whitespaces).isEmpty
     }
@@ -479,6 +497,7 @@ struct AddRemoteSourceSheet: View {
                         Text("SMB (NAS)").tag(SourceProtocol.smb)
                         Text("WebDAV (流式直读)").tag(SourceProtocol.webdav)
                         Text("Komga / OPDS-PSE").tag(SourceProtocol.opds)
+                        Text("Kavita (原生 API)").tag(SourceProtocol.kavita)
                         Text("光鸭网盘 (扫码 / 短信登录)").tag(SourceProtocol.guangyapan)
                     }
                     TextField("显示名称（如 家庭 NAS / 光鸭网盘）", text: $name)
@@ -505,6 +524,35 @@ struct AddRemoteSourceSheet: View {
                         if let cred = guangYaCredential {
                             LabeledContent("身份模式", value: cred.isClientMode ? "客户端身份（支持大文件直链）" : "Web 身份")
                             LabeledContent("自动续期", value: cred.refreshToken.isEmpty ? "无 Refresh Token" : "已启用")
+                        }
+                    }
+                } else if protocolType == .kavita {
+                    Section("Kavita 服务器地址") {
+                        TextField("http://192.168.1.10:5000（支持纯 IP:端口）", text: $hostURL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+
+                    Section("认证方式（凭证加密存入 Keychain）") {
+                        Picker("登录方式", selection: $kavitaAuthMode) {
+                            ForEach(KavitaAuthMode.allCases, id: \.self) { mode in
+                                Text(mode.rawValue).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        if kavitaAuthMode == .apiKey {
+                            SecureField("Kavita API Key", text: $kavitaAPIKey)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Text("在 Kavita 网页端「设置 → 3rd Party Clients」中复制 API Key。")
+                                .font(.caption)
+                                .foregroundStyle(ThemeTokens.textSecondary)
+                        } else {
+                            TextField("Kavita 用户名", text: $username)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            SecureField("Kavita 密码", text: $password)
                         }
                     }
                 } else {
@@ -549,46 +597,10 @@ struct AddRemoteSourceSheet: View {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        let sourceID = UUID()
-                        let capabilities: [String] = switch protocolType {
-                        case .webdav: ["HTTP Range", "流式直读"]
-                        case .opds: ["OPDS-PSE", "流式直读"]
-                        case .smb: ["SMB 3.0", "局域网"]
-                        case .guangyapan: ["免下载直读 CBZ", "扫码/短信"]
-                        default: ["流式直读"]
-                        }
-                        let finalHostURL: String
-                        if protocolType == .guangyapan {
-                            finalHostURL = GuangYaPanURLCodec.makeURL(sourceID: sourceID, fileID: "root")
-                        } else if protocolType == .smb {
-                            let raw = hostURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                            finalHostURL = raw.lowercased().hasPrefix("smb://") ? raw : "smb://\(raw)"
-                        } else {
-                            finalHostURL = hostURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                        }
-                        let source = RemoteSource(
-                            id: sourceID,
-                            name: name.isEmpty ? protocolType.displayName : name,
-                            protocolType: protocolType,
-                            hostURL: finalHostURL,
-                            username: username.isEmpty ? nil : username,
-                            rootFolderPath: rootPath,
-                            lastSyncedAt: Date(),
-                            isOnline: testResult?.isOnline ?? true,
-                            latencyMs: testResult?.latencyMs,
-                            capabilities: capabilities
-                        )
-                        if protocolType == .guangyapan, let cred = guangYaCredential {
-                            try? GuangYaPanClient.shared.saveCredential(cred, forSourceID: sourceID)
-                        } else if !password.isEmpty {
-                            try? KeychainService.shared.saveSecret(password, forAccount: sourceID.uuidString)
-                        }
-                        modelContext.insert(source)
-                        try? modelContext.save()
-                        dismiss()
+                    Button(isSaving ? "保存中..." : "保存") {
+                        saveRemoteSource()
                     }
-                    .disabled(!canSave)
+                    .disabled(!canSave || isSaving)
                 }
             }
             .sheet(isPresented: $showGuangYaLoginSheet) {
@@ -601,6 +613,96 @@ struct AddRemoteSourceSheet: View {
         }
     }
 
+    private func saveRemoteSource() {
+        if protocolType == .kavita {
+            isSaving = true
+            let mode = kavitaAuthMode
+            let server = hostURL
+            let apiKey = kavitaAPIKey
+            let user = username
+            let pass = password
+            let existingCred = kavitaCredential
+
+            Task {
+                do {
+                    let cred: KavitaCredential
+                    if let existingCred, existingCred.serverURL == KavitaAddressNormalizer.normalize(server) {
+                        cred = existingCred
+                    } else if mode == .apiKey {
+                        cred = try await KavitaClient.shared.authenticateWithAPIKey(serverURL: server, apiKey: apiKey)
+                    } else {
+                        cred = try await KavitaClient.shared.loginWithPassword(serverURL: server, username: user, password: pass)
+                    }
+
+                    await MainActor.run {
+                        let sourceID = UUID()
+                        let source = RemoteSource(
+                            id: sourceID,
+                            name: name.isEmpty ? "Kavita" : name,
+                            protocolType: .kavita,
+                            hostURL: KavitaURLCodec.makeURL(.libraries(sourceID: sourceID)),
+                            username: cred.username ?? (user.isEmpty ? nil : user),
+                            rootFolderPath: "/",
+                            lastSyncedAt: Date(),
+                            isOnline: true,
+                            latencyMs: testResult?.latencyMs,
+                            capabilities: ["按页流式直读", "进度双向同步"]
+                        )
+                        try? KavitaClient.shared.saveCredential(cred, forSourceID: sourceID)
+                        modelContext.insert(source)
+                        try? modelContext.save()
+                        isSaving = false
+                        dismiss()
+                    }
+                } catch {
+                    await MainActor.run {
+                        testResult = .offline(reason: error.localizedDescription)
+                        isSaving = false
+                    }
+                }
+            }
+            return
+        }
+
+        let sourceID = UUID()
+        let capabilities: [String] = switch protocolType {
+        case .webdav: ["HTTP Range", "流式直读"]
+        case .opds: ["OPDS-PSE", "流式直读"]
+        case .smb: ["SMB 3.0", "局域网"]
+        case .guangyapan: ["免下载直读 CBZ", "扫码/短信"]
+        default: ["流式直读"]
+        }
+        let finalHostURL: String
+        if protocolType == .guangyapan {
+            finalHostURL = GuangYaPanURLCodec.makeURL(sourceID: sourceID, fileID: "root")
+        } else if protocolType == .smb {
+            let raw = hostURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            finalHostURL = raw.lowercased().hasPrefix("smb://") ? raw : "smb://\(raw)"
+        } else {
+            finalHostURL = hostURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let source = RemoteSource(
+            id: sourceID,
+            name: name.isEmpty ? protocolType.displayName : name,
+            protocolType: protocolType,
+            hostURL: finalHostURL,
+            username: username.isEmpty ? nil : username,
+            rootFolderPath: rootPath,
+            lastSyncedAt: Date(),
+            isOnline: testResult?.isOnline ?? true,
+            latencyMs: testResult?.latencyMs,
+            capabilities: capabilities
+        )
+        if protocolType == .guangyapan, let cred = guangYaCredential {
+            try? GuangYaPanClient.shared.saveCredential(cred, forSourceID: sourceID)
+        } else if !password.isEmpty {
+            try? KeychainService.shared.saveSecret(password, forAccount: sourceID.uuidString)
+        }
+        modelContext.insert(source)
+        try? modelContext.save()
+        dismiss()
+    }
+
     private func runConnectivityTest() {
         isTesting = true
         testResult = nil
@@ -610,6 +712,36 @@ struct AddRemoteSourceSheet: View {
         let pass: String? = (proto == .guangyapan)
             ? (try? guangYaCredential?.toJSONString())
             : (password.isEmpty ? nil : password)
+
+        if proto == .kavita {
+            let mode = kavitaAuthMode
+            let apiKey = kavitaAPIKey
+            let rawPass = password
+            let rawUser = username
+            Task {
+                do {
+                    let cred: KavitaCredential
+                    if mode == .apiKey {
+                        cred = try await KavitaClient.shared.authenticateWithAPIKey(serverURL: targetURL, apiKey: apiKey)
+                    } else {
+                        cred = try await KavitaClient.shared.loginWithPassword(serverURL: targetURL, username: rawUser, password: rawPass)
+                    }
+                    let result = await KavitaClient.shared.testConnection(credential: cred)
+                    await MainActor.run {
+                        kavitaCredential = cred
+                        testResult = result
+                        isTesting = false
+                    }
+                } catch {
+                    await MainActor.run {
+                        kavitaCredential = nil
+                        testResult = .offline(reason: error.localizedDescription)
+                        isTesting = false
+                    }
+                }
+            }
+            return
+        }
 
         Task {
             let result = await RemoteConnectivityTester.test(
@@ -1001,6 +1133,29 @@ struct RemoteDirectoryBrowserView: View {
 
         guard let resolvedURL else { return }
 
+        // Kavita 原生按页流式直读
+        if source.protocolType == .kavita {
+            let parsedPages: Int
+            if case .chapter(_, _, _, _, _, let pages)? = KavitaURLCodec.parse(resolvedURL.absoluteString), pages > 0 {
+                parsedPages = pages
+            } else {
+                parsedPages = max(1, Int(item.contentLength))
+            }
+            let vol = ComicVolume(
+                title: item.name,
+                volumeNumber: 1,
+                fileFormat: "KAVITA",
+                fileSizeBytes: 0,
+                remotePath: resolvedURL.absoluteString,
+                remoteSourceID: source.id,
+                localCachePath: nil,
+                totalPages: parsedPages,
+                currentPage: 1
+            )
+            onOpenVolume(vol)
+            return
+        }
+
         // WebDAV / SMB / 光鸭网盘 的 CBZ / ZIP 均支持局部字节流真·流式直读，无需下载整包
         if (source.protocolType == .webdav || source.protocolType == .smb || source.protocolType == .guangyapan)
             && (item.fileFormat == "CBZ" || item.fileFormat == "ZIP") {
@@ -1031,7 +1186,16 @@ struct RemoteDirectoryBrowserView: View {
         Task {
             do {
                 let localURL: URL
-                if proto == .guangyapan, let parsed = GuangYaPanURLCodec.parse(url.absoluteString) {
+                if proto == .kavita,
+                   case .chapter(let srcID, _, _, _, let chapterId, _)? = KavitaURLCodec.parse(url.absoluteString) {
+                    StorageManager.shared.ensureDirectoriesExist()
+                    let cleanName = item.name.replacingOccurrences(of: "/", with: "_")
+                    let dest = StorageManager.shared.localComicsDirectory.appendingPathComponent("\(cleanName)_ch\(chapterId).cbz")
+                    await MainActor.run { smbDownloadProgress[key] = 0.2 }
+                    try await KavitaClient.shared.downloadChapter(sourceID: srcID, chapterId: chapterId, to: dest)
+                    await MainActor.run { smbDownloadProgress.removeValue(forKey: key) }
+                    localURL = dest
+                } else if proto == .guangyapan, let parsed = GuangYaPanURLCodec.parse(url.absoluteString) {
                     let signedURL = try await GuangYaPanClient.shared.fetchDownloadURL(
                         sourceID: parsed.sourceID,
                         fileID: parsed.fileID
@@ -1164,6 +1328,12 @@ struct RemoteDirectoryBrowserView: View {
                         sourceID: source.id,
                         folderID: folderID
                     )
+                    await MainActor.run {
+                        items = list
+                        isLoading = false
+                    }
+                case .kavita:
+                    let list = try await KavitaClient.shared.listDirectory(urlString: url.absoluteString)
                     await MainActor.run {
                         items = list
                         isLoading = false

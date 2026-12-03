@@ -62,11 +62,13 @@ struct ImmersiveReaderView: View {
     @State private var rarReader: RarArchiveReader?
     @State private var remoteZipReader: RemoteZipArchiveReader?
     @State private var smbZipReader: SMBZipArchiveReader?
+    @State private var kavitaReader: KavitaPageStreamReader?
     @State private var pdfReader: PDFArchiveReader?
     @State private var remoteStreamError: String?
 
     @State private var autoScrollTask: Task<Void, Never>?
     @State private var sleepTimerTask: Task<Void, Never>?
+    @State private var kavitaProgressSyncTask: Task<Void, Never>?
     @State private var inputController = ReaderInputController()
 
     private let preloadCache = PagePreloadCache()
@@ -195,6 +197,8 @@ struct ImmersiveReaderView: View {
             applyKeepScreenAwake(false)
             autoScrollTask?.cancel()
             sleepTimerTask?.cancel()
+            kavitaProgressSyncTask?.cancel()
+            syncKavitaProgressImmediately(page: volume.currentPage)
         }
         .onChange(of: settings.keepScreenAwake) { _, awake in
             applyKeepScreenAwake(awake)
@@ -904,6 +908,41 @@ struct ImmersiveReaderView: View {
             return
         }
 
+        // 若无本地缓存且 remotePath 是 kavita:// 章节 URL：启用 Kavita 原生按页流式直读 + 拉取服务端最新进度
+        if let remoteStr = volume.remotePath,
+           case .chapter(let sourceID, let libraryId, let seriesId, let volumeId, let chapterId, let pages)? = KavitaURLCodec.parse(remoteStr) {
+            let resolvedPages = max(pages, volume.totalPages, 1)
+            let reader = KavitaPageStreamReader(
+                sourceID: sourceID,
+                libraryId: libraryId,
+                seriesId: seriesId,
+                volumeId: volumeId,
+                chapterId: chapterId,
+                pageCount: resolvedPages
+            )
+            kavitaReader = reader
+            if volume.totalPages != resolvedPages {
+                volume.totalPages = resolvedPages
+            }
+            Task {
+                if let remotePageNum = try? await KavitaClient.shared.fetchProgress(sourceID: sourceID, chapterId: chapterId) {
+                    let remoteLocalPage = KavitaProgressMapper.toLocalPage(kavitaPageNum: remotePageNum, totalPages: resolvedPages)
+                    await MainActor.run {
+                        if remoteLocalPage > volume.currentPage {
+                            volume.currentPage = min(remoteLocalPage, resolvedPages)
+                            try? modelContext.save()
+                        }
+                        loadVisiblePages()
+                    }
+                } else {
+                    await MainActor.run {
+                        loadVisiblePages()
+                    }
+                }
+            }
+            return
+        }
+
         // 若无本地缓存且 remotePath 是 smb:// URL：CBZ/ZIP 走流式直读，PDF/CBR 自动下载至临时缓存后打开
         if let remoteStr = volume.remotePath,
            remoteStr.lowercased().hasPrefix("smb://") {
@@ -1059,6 +1098,27 @@ struct ImmersiveReaderView: View {
                     }
                 }
             }
+        } else if let kavita = kavitaReader {
+            let indices = PagePreloadCache.preloadIndices(around: idx, totalPages: kavita.pageCount)
+            let volID = volume.id.uuidString
+            let autoCrop = settings.autoCropBorders
+            let tolerance = settings.cropTolerance
+            Task.detached(priority: .utility) {
+                for pageIdx in indices {
+                    let key = "\(volID)_\(pageIdx)"
+                    if preloadCache.image(forKey: key) != nil { continue }
+                    if let data = try? await kavita.readImageData(at: pageIdx),
+                       let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
+                        let processed = autoCrop ? BorderCropDetector.cropBorders(from: cg, tolerance: tolerance) : cg
+                        preloadCache.store(processed, forKey: key)
+                        await MainActor.run {
+                            if decodedPages[pageIdx + 1] == nil {
+                                decodedPages[pageIdx + 1] = processed
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1116,6 +1176,22 @@ struct ImmersiveReaderView: View {
                 }
             }
             return
+        } else if let kavita = kavitaReader, idx < kavita.pageCount {
+            Task {
+                if let data = try? await kavita.readImageData(at: idx),
+                   let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
+                    preloadCache.store(cg, forKey: key)
+                    await MainActor.run {
+                        if cg.width > cg.height { widePageIndices.insert(pageNumber) }
+                        let finalImg = settings.autoCropBorders
+                            ? BorderCropDetector.cropBorders(from: cg, tolerance: settings.cropTolerance)
+                            : cg
+                        decodedPages[pageNumber] = finalImg
+                        triggerSuperResolutionForVisiblePages()
+                    }
+                }
+            }
+            return
         }
 
         guard let img = rawCG else { return }
@@ -1156,6 +1232,34 @@ struct ImmersiveReaderView: View {
             volume.isRead = true
         }
         try? modelContext.save()
+
+        // Kavita 章节：1.5 秒防抖回传阅读进度到服务端
+        guard volume.remotePath?.lowercased().hasPrefix("\(KavitaURLCodec.scheme)://") == true else { return }
+        kavitaProgressSyncTask?.cancel()
+        kavitaProgressSyncTask = Task {
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
+            syncKavitaProgressImmediately(page: newPage)
+        }
+    }
+
+    private func syncKavitaProgressImmediately(page: Int) {
+        guard !settings.incognitoMode,
+              let remoteStr = volume.remotePath,
+              case .chapter(let sourceID, let libraryId, let seriesId, let volumeId, let chapterId, _)? = KavitaURLCodec.parse(remoteStr) else {
+            return
+        }
+        let pageNum = KavitaProgressMapper.toKavitaPageNum(localPage: page, totalPages: volume.totalPages)
+        let dto = KavitaProgressDTO(
+            libraryId: libraryId,
+            seriesId: seriesId,
+            volumeId: volumeId,
+            chapterId: chapterId,
+            pageNum: pageNum
+        )
+        Task.detached(priority: .utility) {
+            try? await KavitaClient.shared.saveProgress(sourceID: sourceID, progress: dto)
+        }
     }
 
     private func applyKeepScreenAwake(_ awake: Bool) {

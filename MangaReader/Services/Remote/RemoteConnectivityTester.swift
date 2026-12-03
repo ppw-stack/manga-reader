@@ -55,6 +55,12 @@ public enum RemoteConnectivityTester {
             }
             return .authRequired(latencyMs: 1)
 
+        case .kavita:
+            if let raw = password, let cred = try? KavitaCredential.fromJSONString(raw) {
+                return await KavitaClient.shared.testConnection(credential: cred)
+            }
+            return .authRequired(latencyMs: 1)
+
         case .local:
             return .online(latencyMs: 15)
 

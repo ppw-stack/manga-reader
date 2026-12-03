@@ -1,0 +1,83 @@
+import XCTest
+@testable import MangaReaderCore
+
+final class KavitaClientTests: XCTestCase {
+    func testAddressNormalizerHandlesBareIPAndTrailingSlashes() {
+        XCTAssertEqual(KavitaAddressNormalizer.normalize("192.168.1.10:5000"), "http://192.168.1.10:5000")
+        XCTAssertEqual(KavitaAddressNormalizer.normalize("http://192.168.1.10:5000///"), "http://192.168.1.10:5000")
+        XCTAssertEqual(KavitaAddressNormalizer.normalize(" https://kavita.example.com/ "), "https://kavita.example.com")
+        XCTAssertEqual(KavitaAddressNormalizer.normalize(""), "")
+    }
+
+    func testKavitaURLCodecRoundTripAllRoutes() {
+        let sid = UUID()
+
+        let r0 = KavitaRoute.libraries(sourceID: sid)
+        XCTAssertEqual(KavitaURLCodec.parse(KavitaURLCodec.makeURL(r0)), r0)
+
+        let r1 = KavitaRoute.library(sourceID: sid, libraryId: 3)
+        XCTAssertEqual(KavitaURLCodec.parse(KavitaURLCodec.makeURL(r1)), r1)
+
+        let r2 = KavitaRoute.series(sourceID: sid, libraryId: 3, seriesId: 42)
+        XCTAssertEqual(KavitaURLCodec.parse(KavitaURLCodec.makeURL(r2)), r2)
+
+        let r3 = KavitaRoute.chapter(sourceID: sid, libraryId: 3, seriesId: 42, volumeId: 7, chapterId: 99, pages: 184)
+        XCTAssertEqual(KavitaURLCodec.parse(KavitaURLCodec.makeURL(r3)), r3)
+
+        XCTAssertNil(KavitaURLCodec.parse("https://example.com/not-kavita"))
+        XCTAssertNil(KavitaURLCodec.parse("kavita://not-a-uuid/libraries"))
+    }
+
+    func testCredentialSerializationAndProgressMapping() throws {
+        let cred = KavitaCredential(
+            serverURL: "192.168.1.20:5000/",
+            apiKey: "kavita-secret-key",
+            jwtToken: "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+            refreshToken: "refresh-123",
+            username: "reader"
+        )
+        XCTAssertEqual(cred.serverURL, "http://192.168.1.20:5000")
+
+        let json = try cred.toJSONString()
+        let decoded = try KavitaCredential.fromJSONString(json)
+        XCTAssertEqual(decoded, cred)
+
+        // 进度换算（本地 1-based <-> Kavita 0-based / 完成态 totalPages）
+        XCTAssertEqual(KavitaProgressMapper.toKavitaPageNum(localPage: 1, totalPages: 24), 0)
+        XCTAssertEqual(KavitaProgressMapper.toKavitaPageNum(localPage: 10, totalPages: 24), 9)
+        XCTAssertEqual(KavitaProgressMapper.toKavitaPageNum(localPage: 24, totalPages: 24), 24)
+
+        XCTAssertEqual(KavitaProgressMapper.toLocalPage(kavitaPageNum: 0, totalPages: 24), 1)
+        XCTAssertEqual(KavitaProgressMapper.toLocalPage(kavitaPageNum: 9, totalPages: 24), 10)
+        XCTAssertEqual(KavitaProgressMapper.toLocalPage(kavitaPageNum: 24, totalPages: 24), 24)
+    }
+
+    func testKavitaDTODecoding() throws {
+        let volumesJSON = """
+        [
+          {
+            "id": 10,
+            "name": "Vol. 1",
+            "number": 1,
+            "pages": 120,
+            "pagesRead": 30,
+            "chapters": [
+              {
+                "id": 101,
+                "number": "1",
+                "titleName": "第一话 启程",
+                "pages": 60,
+                "pagesRead": 30,
+                "volumeId": 10
+              }
+            ]
+          }
+        ]
+        """
+        let volumes = try JSONDecoder().decode([KavitaVolumeDTO].self, from: Data(volumesJSON.utf8))
+        XCTAssertEqual(volumes.count, 1)
+        XCTAssertEqual(volumes[0].chapters?.first?.id, 101)
+        XCTAssertEqual(volumes[0].chapters?.first?.displayTitle, "第一话 启程")
+        XCTAssertEqual(volumes[0].chapters?.first?.pages, 60)
+    }
+}

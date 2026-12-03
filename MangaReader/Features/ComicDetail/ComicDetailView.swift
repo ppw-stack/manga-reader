@@ -471,14 +471,22 @@ struct ComicDetailView: View {
         }
 
         StorageManager.shared.ensureDirectoriesExist()
-        let safeExt = volume.fileFormat.lowercased()
+        let rawExt = volume.fileFormat.lowercased()
+        let safeExt = (rawExt == "kavita") ? "cbz" : rawExt
         let safeTitle = volume.title.replacingOccurrences(of: "/", with: "_")
         let destURL = StorageManager.shared.localComicsDirectory.appendingPathComponent("\(safeTitle)_\(volID.uuidString.prefix(6)).\(safeExt)")
 
         await MainActor.run { volumeDownloadProgress[volID] = 0.01 }
 
         do {
-            if let parsed = GuangYaPanURLCodec.parse(remoteStr) {
+            if case .chapter(let srcID, _, _, _, let chapterId, _)? = KavitaURLCodec.parse(remoteStr) {
+                await MainActor.run { volumeDownloadProgress[volID] = 0.2 }
+                try await KavitaClient.shared.downloadChapter(
+                    sourceID: srcID,
+                    chapterId: chapterId,
+                    to: destURL
+                )
+            } else if let parsed = GuangYaPanURLCodec.parse(remoteStr) {
                 let signedURL = try await GuangYaPanClient.shared.fetchDownloadURL(
                     sourceID: parsed.sourceID,
                     fileID: parsed.fileID
