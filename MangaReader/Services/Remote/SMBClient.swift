@@ -211,6 +211,7 @@ public final class SMBClient: Sendable {
             let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
             return .online(latencyMs: ms)
         } catch {
+            AppLogger.error(.remote, "SMB connection test failed url=\(urlString)", error: error)
             return .offline(reason: error.localizedDescription)
         }
     }

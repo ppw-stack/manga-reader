@@ -165,6 +165,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
 
             return result
         } catch {
+            AppLogger.error(.remote, "Remote scan failed sourceID=\(sourceID) protocol=\(proto.rawValue)", error: error)
             lastError = error.localizedDescription
             statusText = ""
             isScanning = false

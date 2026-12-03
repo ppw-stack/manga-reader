@@ -89,13 +89,16 @@ public enum RemoteConnectivityTester {
                     if (200...299).contains(http.statusCode) {
                         return .online(latencyMs: ms)
                     } else if http.statusCode == 401 || http.statusCode == 403 {
+                        AppLogger.warning(.remote, "Connectivity auth required protocol=\(protocolType.rawValue) host=\(host) status=\(http.statusCode)")
                         return .authRequired(latencyMs: ms)
                     } else {
+                        AppLogger.warning(.remote, "Connectivity HTTP error protocol=\(protocolType.rawValue) host=\(host) status=\(http.statusCode)")
                         return .offline(reason: "HTTP \(http.statusCode)")
                     }
                 }
                 return .online(latencyMs: ms)
             } catch {
+                AppLogger.error(.remote, "Connectivity failed protocol=\(protocolType.rawValue) host=\(host)", error: error)
                 return .offline(reason: error.localizedDescription)
             }
         }

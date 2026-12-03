@@ -6,6 +6,14 @@ struct MangaReaderApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var readerSettings = ReaderSettings()
 
+    init() {
+        DiagnosticLogService.shared.installCrashHandler()
+        let info = Bundle.main.infoDictionary
+        let ver = (info?["CFBundleShortVersionString"] as? String) ?? "?"
+        let build = (info?["CFBundleVersion"] as? String) ?? "?"
+        AppLogger.info(.app, "MangaReader launched v\(ver) (\(build))")
+    }
+
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([
             ComicSeries.self,
@@ -19,11 +27,14 @@ struct MangaReaderApp: App {
         do {
             return try ModelContainer(for: schema, configurations: [config])
         } catch {
+            AppLogger.error(.storage, "SwiftData container init failed; recreating clean store", error: error)
             // 开发阶段未正式发布：若本地库 Schema 冲突则自动重建干净容器
             try? FileManager.default.removeItem(at: config.url)
             do {
                 return try ModelContainer(for: schema, configurations: [config])
             } catch {
+                AppLogger.error(.storage, "SwiftData container recovery failed", error: error)
+                AppLogger.shared.flush()
                 fatalError("无法初始化 SwiftData 容器: \(error)")
             }
         }

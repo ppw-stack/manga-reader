@@ -36,9 +36,11 @@ public final class BiometricAuthService: Sendable {
             case .userCancel, .systemCancel, .appCancel:
                 return .cancelled
             default:
+                AppLogger.warning(.auth, "Biometric auth failed code=\(laError.code.rawValue) reason=\(laError.localizedDescription)")
                 return .failed(laError.localizedDescription)
             }
         } catch {
+            AppLogger.error(.auth, "Biometric auth unexpected error", error: error)
             return .failed(error.localizedDescription)
         }
     }

@@ -168,6 +168,7 @@ public final class WiFiTransferServer: @unchecked Sendable {
                 }
                 return true
             } catch {
+                AppLogger.error(.wifi, "WiFi transfer upload write failed file=\(safeName)", error: error)
                 let errJSON = #"{"ok":false,"error":"\#(error.localizedDescription)"}"#
                 sendResponse(status: "500 Internal Server Error", contentType: "application/json; charset=utf-8", body: Data(errJSON.utf8), on: connection)
                 return false

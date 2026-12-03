@@ -120,6 +120,31 @@ struct SettingsView: View {
 
             // 4. 外观与关于
             Section("外观与关于") {
+                NavigationLink {
+                    DiagnosticLogsView()
+                } label: {
+                    HStack {
+                        Label("诊断日志与一键上报", systemImage: "doc.text.magnifyingglass")
+                        Spacer()
+                        Text(StorageBreakdown.format(DiagnosticLogService.shared.totalLogSizeBytes()))
+                            .font(.subheadline)
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeTokens.textSecondary)
+                    }
+                }
+
+                HStack {
+                    Label("当前版本", systemImage: "info.circle")
+                    Spacer()
+                    let info = Bundle.main.infoDictionary
+                    let ver = (info?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+                    let build = (info?["CFBundleVersion"] as? String) ?? "1"
+                    Text("v\(ver) (\(build))")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                }
+
                 HStack {
                     Label("已就绪存储引擎", systemImage: "externaldrive.connected.to.line.below")
                     Spacer()

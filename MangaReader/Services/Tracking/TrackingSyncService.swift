@@ -168,6 +168,7 @@ public final class TrackingSyncService: @unchecked Sendable {
             retryQueue.remove(id: "\(provider.rawValue)_\(subjectID)")
             return .pushed(progress: localProgress)
         } catch {
+            AppLogger.error(.tracking, "Tracking push failed provider=\(provider.rawValue) subjectID=\(subjectID)", error: error)
             if allowQueueOnFailure {
                 retryQueue.enqueue(
                     PendingTrackingSyncItem(

@@ -43,8 +43,10 @@ public enum ComicImporter {
     ) throws -> ComicSeries {
         let format = try ArchiveEntryFilter.sniffFormat(at: sourceURL)
         guard format != .unknown else {
+            AppLogger.warning(.archive, "Import rejected unsupported format file=\(sourceURL.lastPathComponent)")
             throw ComicImportError.unsupportedFormat
         }
+        AppLogger.info(.archive, "Importing local archive file=\(sourceURL.lastPathComponent) format=\(format)")
 
         var localURL = try storage.importLocalFile(from: sourceURL)
         var resolvedFormat = format

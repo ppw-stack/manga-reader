@@ -276,6 +276,9 @@ public final class ModelDownloadManager: @unchecked Sendable {
                     onComplete?(.success(()))
                 }
             } catch {
+                if (error as NSError).code != NSURLErrorCancelled {
+                    AppLogger.error(.ai, "Model download/install failed modelID=\(preset.id)", error: error)
+                }
                 await MainActor.run {
                     self.downloadStages.removeValue(forKey: preset.id)
                     self.activeTasks.removeValue(forKey: preset.id)
