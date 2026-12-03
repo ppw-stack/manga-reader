@@ -92,7 +92,14 @@ public final class ReaderSettings {
     public var keepScreenAwake: Bool = true
     public var orientationLocked: Bool = false
     public var tapZonePreset: TapZonePreset = .rightHandedRTL
+    public static let autoScrapeDefaultsKey = "com.mangareader.autoScrapeMetadata"
+
     public var twoLineTitlesOnBookshelf: Bool = true
+    public var autoScrapeMetadata: Bool = UserDefaults.standard.object(forKey: ReaderSettings.autoScrapeDefaultsKey) as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(autoScrapeMetadata, forKey: Self.autoScrapeDefaultsKey)
+        }
+    }
     public var icloudSyncEnabled: Bool = true
     public var faceIDVaultEnabled: Bool = true
     public var incognitoMode: Bool = false

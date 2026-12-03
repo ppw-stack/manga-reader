@@ -123,6 +123,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                 lastSummary = "Kavita 同步完成：发现 \(result.discoveredFiles) 话，新增 \(result.addedSeries) 部作品 · \(result.addedVolumes) 卷"
                 statusText = ""
                 isScanning = false
+                scheduleAutoMetadataScrapeIfEnabled(sourceID: sourceID, context: context)
                 return result
             }
 
@@ -160,6 +161,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                 password: password,
                 context: context
             )
+            scheduleAutoMetadataScrapeIfEnabled(sourceID: sourceID, context: context)
 
             return result
         } catch {
@@ -826,5 +828,31 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
             addedSeries: addedSeries,
             addedVolumes: addedVolumes
         )
+    }
+
+    /// 后台低频自动补全缺失外部元数据（Bangumi / AniList，限速 ≤ 2 req/s）
+    @MainActor
+    private func scheduleAutoMetadataScrapeIfEnabled(sourceID: UUID, context: ModelContext) {
+        let enabled = UserDefaults.standard.object(forKey: ReaderSettings.autoScrapeDefaultsKey) as? Bool ?? true
+        guard enabled else { return }
+
+        let allSeries = (try? context.fetch(FetchDescriptor<ComicSeries>())) ?? []
+        let targets = allSeries.filter { s in
+            s.remoteSourceID == sourceID &&
+            (s.summary.isEmpty || s.author.isEmpty || s.author == "未知作者" || s.author == "Kavita")
+        }
+        guard !targets.isEmpty else { return }
+
+        let storageRef = self.storage
+        Task { @MainActor in
+            for series in targets.prefix(30) {
+                _ = await MetadataScraperService.shared.autoScrapeIfMissing(
+                    series: series,
+                    context: context,
+                    storage: storageRef
+                )
+                try? await Task.sleep(for: .milliseconds(600))
+            }
+        }
     }
 }

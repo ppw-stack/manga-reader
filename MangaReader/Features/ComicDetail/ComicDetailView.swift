@@ -12,6 +12,7 @@ struct ComicDetailView: View {
     @State private var isBatchManaging = false
     @State private var selectedVolumeIDs: Set<UUID> = []
     @State private var showCollectionSheet = false
+    @State private var showMetadataMatchSheet = false
     @State private var newCollectionName = ""
     @State private var volumeDownloadProgress: [UUID: Double] = [:]
     @State private var batchDownloadTask: Task<Void, Never>?
@@ -85,6 +86,11 @@ struct ComicDetailView: View {
                     } label: {
                         Label("加入合集", systemImage: "folder.badge.plus")
                     }
+                    Button {
+                        showMetadataMatchSheet = true
+                    } label: {
+                        Label("刮削元数据 (Bangumi / AniList)", systemImage: "sparkles.rectangle.stack")
+                    }
                     if series.sourceType == .kavita {
                         Button {
                             Task { await refreshKavitaMetadata() }
@@ -103,6 +109,9 @@ struct ComicDetailView: View {
             if series.sourceType == .kavita && (series.summary.isEmpty || series.author == "Kavita" || series.tags.isEmpty || hasInvalidOrder) {
                 await refreshKavitaMetadata()
             }
+        }
+        .sheet(isPresented: $showMetadataMatchSheet) {
+            MetadataMatchSheet(series: series)
         }
         .sheet(isPresented: $showCollectionSheet) {
             NavigationStack {
@@ -259,13 +268,21 @@ struct ComicDetailView: View {
                 }
             }
 
-            Text(series.summary.isEmpty ? "暂无作品简介（支持自动解析压缩包内的 ComicInfo.xml 元数据）。" : series.summary)
+            Text(series.summary.isEmpty ? "暂无作品简介（支持自动解析 ComicInfo.xml 或从 Bangumi / AniList 刮削元数据）。" : series.summary)
                 .font(.system(size: 14))
                 .foregroundStyle(ThemeTokens.textPrimary)
                 .lineLimit(isSummaryExpanded ? nil : 3)
                 .lineSpacing(3)
 
-            if series.summary.count > 60 {
+            if series.summary.isEmpty {
+                Button {
+                    showMetadataMatchSheet = true
+                } label: {
+                    Label("从 Bangumi / AniList 刮削元数据", systemImage: "sparkles")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ThemeTokens.accentPrimary)
+                }
+            } else if series.summary.count > 60 {
                 Button(isSummaryExpanded ? "收起简介" : "展开全部") {
                     withAnimation(.snappy) { isSummaryExpanded.toggle() }
                 }

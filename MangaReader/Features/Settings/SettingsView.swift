@@ -1,12 +1,16 @@
 import SwiftUI
+import SwiftData
 
 /// 08 设置与存储管理（空间占比条、一键清缓存、热区/手柄二级页、同步与隐私、页脚文案）
 struct SettingsView: View {
     @Environment(ReaderSettings.self) private var settings
+    @Environment(\.modelContext) private var modelContext
 
     @State private var breakdown = StorageManager.shared.calculateBreakdown()
     @State private var isCleaningCache = false
     @State private var cleanupBannerText: String?
+    @State private var isBatchScraping = false
+    @State private var scrapeStatusText: String?
 
     var body: some View {
         @Bindable var bindableSettings = settings
@@ -37,6 +41,30 @@ struct SettingsView: View {
 
                 Toggle(isOn: $bindableSettings.twoLineTitlesOnBookshelf) {
                     Label("书架显示双行完整长书名", systemImage: "text.alignleft")
+                }
+
+                Toggle(isOn: $bindableSettings.autoScrapeMetadata) {
+                    Label("自动刮削外部元数据 (Bangumi / AniList)", systemImage: "sparkles.rectangle.stack")
+                }
+
+                Button {
+                    runBatchMetadataScrape()
+                } label: {
+                    HStack {
+                        Label("一键补全书架缺失元数据", systemImage: "wand.and.stars")
+                            .foregroundStyle(ThemeTokens.accentPrimary)
+                        Spacer()
+                        if isBatchScraping {
+                            ProgressView().scaleEffect(0.8)
+                        }
+                    }
+                }
+                .disabled(isBatchScraping)
+
+                if let scrapeStatusText {
+                    Text(scrapeStatusText)
+                        .font(.caption)
+                        .foregroundStyle(ThemeTokens.textSecondary)
                 }
 
                 NavigationLink {
@@ -123,6 +151,35 @@ struct SettingsView: View {
         }
         .onAppear {
             breakdown = StorageManager.shared.calculateBreakdown()
+        }
+    }
+
+    private func runBatchMetadataScrape() {
+        isBatchScraping = true
+        scrapeStatusText = "正在检查缺失元数据的作品..."
+        Task { @MainActor in
+            let allSeries = (try? modelContext.fetch(FetchDescriptor<ComicSeries>())) ?? []
+            let targets = allSeries.filter { s in
+                s.summary.isEmpty || s.author.isEmpty || s.author == "未知作者" || s.author == "Kavita"
+            }
+            guard !targets.isEmpty else {
+                scrapeStatusText = "书架所有作品均已有完整元数据。"
+                isBatchScraping = false
+                return
+            }
+
+            var updated = 0
+            for (idx, series) in targets.enumerated() {
+                scrapeStatusText = "正在补全 (\(idx + 1)/\(targets.count))：\(series.title)"
+                let ok = await MetadataScraperService.shared.autoScrapeIfMissing(
+                    series: series,
+                    context: modelContext
+                )
+                if ok { updated += 1 }
+                try? await Task.sleep(for: .milliseconds(550))
+            }
+            scrapeStatusText = "补全完成：成功更新 \(updated) / \(targets.count) 部作品。"
+            isBatchScraping = false
         }
     }
 
