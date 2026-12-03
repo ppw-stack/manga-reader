@@ -16,7 +16,7 @@
 
 ## 2. 配置 GitHub Actions Secrets（用于云端一键发版）
 
-在 GitHub 仓库进入 **Settings → Secrets and variables → Actions → New repository secret**，添加以下 6 项：
+在 GitHub 仓库进入 **Settings → Environments → `deploy` → Environment secrets → Add environment secret**，添加以下 6 项：
 
 | Secret 名称 | 说明 | 示例 / 获取方式 |
 |---|---|---|

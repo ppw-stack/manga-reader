@@ -15,6 +15,7 @@ on:
 jobs:
   build-and-publish:
     runs-on: macos-latest
+    environment: deploy
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
