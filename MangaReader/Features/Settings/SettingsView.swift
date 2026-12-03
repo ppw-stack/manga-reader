@@ -68,12 +68,6 @@ struct SettingsView: View {
                 }
 
                 NavigationLink {
-                    GamepadMappingSettingsView()
-                } label: {
-                    Label("蓝牙手柄与键盘映射", systemImage: "gamecontroller")
-                }
-
-                NavigationLink {
                     AISuperResSettingsView()
                 } label: {
                     HStack {
@@ -94,11 +88,8 @@ struct SettingsView: View {
                 }
             }
 
-            // 3. 同步与隐私安全
-            Section("同步与隐私安全") {
-                Toggle(isOn: $bindableSettings.icloudSyncEnabled) {
-                    Label("iCloud 跨设备进度同步", systemImage: "icloud")
-                }
+            // 3. 隐私与安全
+            Section("隐私与安全") {
                 Toggle(isOn: $bindableSettings.faceIDVaultEnabled) {
                     Label("生物识别与私密书架 (Face ID)", systemImage: "faceid")
                 }
@@ -116,9 +107,10 @@ struct SettingsView: View {
                     Label("已就绪存储引擎", systemImage: "externaldrive.connected.to.line.below")
                     Spacer()
                     HStack(spacing: 4) {
-                        PillBadge(text: "SMB 3.0")
+                        PillBadge(text: "SMB")
                         PillBadge(text: "WebDAV")
                         PillBadge(text: "OPDS")
+                        PillBadge(text: "Kavita")
                     }
                 }
 
@@ -351,20 +343,6 @@ struct TapZoneSettingsView: View {
             }
         }
         .navigationTitle("默认翻页与热区")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct GamepadMappingSettingsView: View {
-    var body: some View {
-        Form {
-            Section("外设翻页映射") {
-                LabeledContent("下一页", value: "方向键左 / R1 / 空格")
-                LabeledContent("上一页", value: "方向键右 / L1 / Shift+空格")
-                LabeledContent("呼出/隐藏 HUD", value: "B 键 / Tab")
-            }
-        }
-        .navigationTitle("蓝牙手柄与键盘映射")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

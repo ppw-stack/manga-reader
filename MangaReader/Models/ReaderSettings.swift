@@ -67,46 +67,133 @@ public enum CBRImportPreference: String, Codable, CaseIterable, Sendable {
 
 @Observable
 public final class ReaderSettings {
+    public static let autoScrapeDefaultsKey = "com.mangareader.autoScrapeMetadata"
+
+    private enum Keys {
+        static let layoutMode = "com.mangareader.settings.layoutMode"
+        static let readingDirection = "com.mangareader.settings.readingDirection"
+        static let doublePageCoverOffset = "com.mangareader.settings.doublePageCoverOffset"
+        static let doublePageGutterSpacing = "com.mangareader.settings.doublePageGutterSpacing"
+        static let autoCropBorders = "com.mangareader.settings.autoCropBorders"
+        static let cropTolerance = "com.mangareader.settings.cropTolerance"
+        static let aiSuperResEnabled = "com.mangareader.settings.aiSuperResEnabled"
+        static let aiStrength = "com.mangareader.settings.aiStrength"
+        static let preserveScreentone = "com.mangareader.settings.preserveScreentone"
+        static let autoScrollSpeed = "com.mangareader.settings.autoScrollSpeed"
+        static let canvasTheme = "com.mangareader.settings.canvasTheme"
+        static let keepScreenAwake = "com.mangareader.settings.keepScreenAwake"
+        static let orientationLocked = "com.mangareader.settings.orientationLocked"
+        static let tapZonePreset = "com.mangareader.settings.tapZonePreset"
+        static let twoLineTitlesOnBookshelf = "com.mangareader.settings.twoLineTitlesOnBookshelf"
+        static let faceIDVaultEnabled = "com.mangareader.settings.faceIDVaultEnabled"
+        static let incognitoMode = "com.mangareader.settings.incognitoMode"
+        static let backgroundPrivacyBlur = "com.mangareader.settings.backgroundPrivacyBlur"
+        static let cbrImportPreference = "com.mangareader.settings.cbrImportPreference"
+    }
+
+    @ObservationIgnored private let defaults: UserDefaults
+
     // 阅读模式
-    public var layoutMode: ReaderLayoutMode = .singlePage
-    public var readingDirection: ReadingDirection = .rtl
-    public var doublePageCoverOffset: Int = 0 // 0, +1, -1
-    public var doublePageGutterSpacing: Double = 0 // 0 = 无缝拼接, 8 = 模拟书脊微距
+    public var layoutMode: ReaderLayoutMode {
+        didSet { defaults.set(layoutMode.rawValue, forKey: Keys.layoutMode) }
+    }
+    public var readingDirection: ReadingDirection {
+        didSet { defaults.set(readingDirection.rawValue, forKey: Keys.readingDirection) }
+    }
+    public var doublePageCoverOffset: Int { // 0, +1, -1
+        didSet { defaults.set(doublePageCoverOffset, forKey: Keys.doublePageCoverOffset) }
+    }
+    public var doublePageGutterSpacing: Double { // 0 = 无缝拼接, 8 = 模拟书脊微距
+        didSet { defaults.set(doublePageGutterSpacing, forKey: Keys.doublePageGutterSpacing) }
+    }
 
     // 去白边
-    public var autoCropBorders: Bool = false
-    public var cropTolerance: Double = 0.08 // 0.02 ... 0.25
+    public var autoCropBorders: Bool {
+        didSet { defaults.set(autoCropBorders, forKey: Keys.autoCropBorders) }
+    }
+    public var cropTolerance: Double { // 0.02 ... 0.25
+        didSet { defaults.set(cropTolerance, forKey: Keys.cropTolerance) }
+    }
 
     // 端侧 Core ML 超分 (SPEC §5.2 & §7.5)
-    public var aiSuperResEnabled: Bool = false
-    public var aiStrength: AISuperResStrength = .standard
-    public var preserveScreentone: Bool = true // 开启时 1× 增强，关闭时 2× 超分
+    public var aiSuperResEnabled: Bool {
+        didSet { defaults.set(aiSuperResEnabled, forKey: Keys.aiSuperResEnabled) }
+    }
+    public var aiStrength: AISuperResStrength {
+        didSet { defaults.set(aiStrength.rawValue, forKey: Keys.aiStrength) }
+    }
+    public var preserveScreentone: Bool { // 开启时 1× 增强，关闭时 2× 超分
+        didSet { defaults.set(preserveScreentone, forKey: Keys.preserveScreentone) }
+    }
 
-    // 自动滚动
+    // 自动滚动（运行态开关与定时不持久化，速度持久化）
     public var autoScrollActive: Bool = false
-    public var autoScrollSpeed: Double = 1.0 // 0.3 ... 3.0
+    public var autoScrollSpeed: Double { // 0.3 ... 3.0
+        didSet { defaults.set(autoScrollSpeed, forKey: Keys.autoScrollSpeed) }
+    }
     public var sleepTimerMinutes: Int = 0 // 0 = 关闭, 15, 30, 60
 
     // 更多设置 & 全局偏好
-    public var canvasTheme: ReaderCanvasTheme = .oledBlack
-    public var keepScreenAwake: Bool = true
-    public var orientationLocked: Bool = false
-    public var tapZonePreset: TapZonePreset = .rightHandedRTL
-    public static let autoScrapeDefaultsKey = "com.mangareader.autoScrapeMetadata"
-
-    public var twoLineTitlesOnBookshelf: Bool = true
-    public var autoScrapeMetadata: Bool = UserDefaults.standard.object(forKey: ReaderSettings.autoScrapeDefaultsKey) as? Bool ?? true {
-        didSet {
-            UserDefaults.standard.set(autoScrapeMetadata, forKey: Self.autoScrapeDefaultsKey)
-        }
+    public var canvasTheme: ReaderCanvasTheme {
+        didSet { defaults.set(canvasTheme.rawValue, forKey: Keys.canvasTheme) }
     }
-    public var icloudSyncEnabled: Bool = true
-    public var faceIDVaultEnabled: Bool = true
-    public var incognitoMode: Bool = false
-    public var backgroundPrivacyBlur: Bool = true
-    public var cbrImportPreference: CBRImportPreference = .askEveryTime
+    public var keepScreenAwake: Bool {
+        didSet { defaults.set(keepScreenAwake, forKey: Keys.keepScreenAwake) }
+    }
+    public var orientationLocked: Bool {
+        didSet { defaults.set(orientationLocked, forKey: Keys.orientationLocked) }
+    }
+    public var tapZonePreset: TapZonePreset {
+        didSet { defaults.set(tapZonePreset.rawValue, forKey: Keys.tapZonePreset) }
+    }
+    public var twoLineTitlesOnBookshelf: Bool {
+        didSet { defaults.set(twoLineTitlesOnBookshelf, forKey: Keys.twoLineTitlesOnBookshelf) }
+    }
+    public var autoScrapeMetadata: Bool {
+        didSet { defaults.set(autoScrapeMetadata, forKey: Self.autoScrapeDefaultsKey) }
+    }
+    public var faceIDVaultEnabled: Bool {
+        didSet { defaults.set(faceIDVaultEnabled, forKey: Keys.faceIDVaultEnabled) }
+    }
+    public var incognitoMode: Bool {
+        didSet { defaults.set(incognitoMode, forKey: Keys.incognitoMode) }
+    }
+    public var backgroundPrivacyBlur: Bool {
+        didSet { defaults.set(backgroundPrivacyBlur, forKey: Keys.backgroundPrivacyBlur) }
+    }
+    public var cbrImportPreference: CBRImportPreference {
+        didSet { defaults.set(cbrImportPreference.rawValue, forKey: Keys.cbrImportPreference) }
+    }
 
-    public init() {}
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.layoutMode = defaults.string(forKey: Keys.layoutMode)
+            .flatMap(ReaderLayoutMode.init(rawValue:)) ?? .singlePage
+        self.readingDirection = defaults.string(forKey: Keys.readingDirection)
+            .flatMap(ReadingDirection.init(rawValue:)) ?? .rtl
+        self.doublePageCoverOffset = defaults.object(forKey: Keys.doublePageCoverOffset) as? Int ?? 0
+        self.doublePageGutterSpacing = defaults.object(forKey: Keys.doublePageGutterSpacing) as? Double ?? 0
+        self.autoCropBorders = defaults.object(forKey: Keys.autoCropBorders) as? Bool ?? false
+        self.cropTolerance = defaults.object(forKey: Keys.cropTolerance) as? Double ?? 0.08
+        self.aiSuperResEnabled = defaults.object(forKey: Keys.aiSuperResEnabled) as? Bool ?? false
+        self.aiStrength = defaults.string(forKey: Keys.aiStrength)
+            .flatMap(AISuperResStrength.init(rawValue:)) ?? .standard
+        self.preserveScreentone = defaults.object(forKey: Keys.preserveScreentone) as? Bool ?? true
+        self.autoScrollSpeed = defaults.object(forKey: Keys.autoScrollSpeed) as? Double ?? 1.0
+        self.canvasTheme = defaults.string(forKey: Keys.canvasTheme)
+            .flatMap(ReaderCanvasTheme.init(rawValue:)) ?? .oledBlack
+        self.keepScreenAwake = defaults.object(forKey: Keys.keepScreenAwake) as? Bool ?? true
+        self.orientationLocked = defaults.object(forKey: Keys.orientationLocked) as? Bool ?? false
+        self.tapZonePreset = defaults.string(forKey: Keys.tapZonePreset)
+            .flatMap(TapZonePreset.init(rawValue:)) ?? .rightHandedRTL
+        self.twoLineTitlesOnBookshelf = defaults.object(forKey: Keys.twoLineTitlesOnBookshelf) as? Bool ?? true
+        self.autoScrapeMetadata = defaults.object(forKey: Self.autoScrapeDefaultsKey) as? Bool ?? true
+        self.faceIDVaultEnabled = defaults.object(forKey: Keys.faceIDVaultEnabled) as? Bool ?? true
+        self.incognitoMode = defaults.object(forKey: Keys.incognitoMode) as? Bool ?? false
+        self.backgroundPrivacyBlur = defaults.object(forKey: Keys.backgroundPrivacyBlur) as? Bool ?? true
+        self.cbrImportPreference = defaults.string(forKey: Keys.cbrImportPreference)
+            .flatMap(CBRImportPreference.init(rawValue:)) ?? .askEveryTime
+    }
 
     /// AI 角标动态联动 (SPEC §5.2)
     public var aiOverlayBadgeText: String? {
