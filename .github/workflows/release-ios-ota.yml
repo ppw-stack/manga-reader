@@ -1,0 +1,47 @@
+name: Release iOS OTA
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "发布版本号（例如 1.0.0、1.0.1，会自动同步写入 Info.plist）"
+        required: true
+        default: "1.0.0"
+      release_notes:
+        description: "版本更新说明（显示在 SideStore 订阅源中）"
+        required: false
+        default: "MangaReader 自动构建版本"
+
+jobs:
+  build-and-publish:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build unsigned IPA and publish to OTA server
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_TARGET_DIR: ${{ secrets.SERVER_TARGET_DIR }}
+          OTA_BASE_URL: ${{ secrets.OTA_BASE_URL }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          chmod +x scripts/build-unsigned-ipa.sh scripts/publish-ota.sh
+          ./scripts/publish-ota.sh "${{ inputs.version }}" "${{ github.run_number }}"
+
+      - name: Write release summary
+        env:
+          VERSION: ${{ inputs.version }}
+          OTA_BASE_URL: ${{ secrets.OTA_BASE_URL }}
+        run: |
+          IPA_SIZE=$(stat -f%z "dist-ota/MangaReader-${VERSION}.ipa")
+          {
+            echo "### MangaReader iOS OTA Release"
+            echo ""
+            echo "- **Version**: \`${VERSION}\` (build \`${GITHUB_RUN_NUMBER}\`)"
+            echo "- **IPA Size**: \`${IPA_SIZE}\` bytes"
+            echo "- **SideStore Source**: \`${OTA_BASE_URL%/}/source.json\`"
+          } >> "$GITHUB_STEP_SUMMARY"
