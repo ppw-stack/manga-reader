@@ -59,6 +59,22 @@ public enum TapZonePreset: String, Codable, CaseIterable, Sendable {
     }
 }
 
+public enum PageTransitionStyle: String, Codable, CaseIterable, Sendable, Identifiable {
+    case slide
+    case none
+    case pageCurl
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .slide: return "平滑滑动"
+        case .none: return "无动画"
+        case .pageCurl: return "拟真卷页"
+        }
+    }
+}
+
 public enum CBRImportPreference: String, Codable, CaseIterable, Sendable {
     case askEveryTime
     case repackageToCBZ
@@ -89,6 +105,8 @@ public final class ReaderSettings {
         static let incognitoMode = "com.mangareader.settings.incognitoMode"
         static let backgroundPrivacyBlur = "com.mangareader.settings.backgroundPrivacyBlur"
         static let cbrImportPreference = "com.mangareader.settings.cbrImportPreference"
+        static let autoSplitWideSpreads = "com.mangareader.settings.autoSplitWideSpreads"
+        static let pageTransitionStyle = "com.mangareader.settings.pageTransitionStyle"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -164,6 +182,12 @@ public final class ReaderSettings {
     public var cbrImportPreference: CBRImportPreference {
         didSet { defaults.set(cbrImportPreference.rawValue, forKey: Keys.cbrImportPreference) }
     }
+    public var autoSplitWideSpreads: Bool {
+        didSet { defaults.set(autoSplitWideSpreads, forKey: Keys.autoSplitWideSpreads) }
+    }
+    public var pageTransitionStyle: PageTransitionStyle {
+        didSet { defaults.set(pageTransitionStyle.rawValue, forKey: Keys.pageTransitionStyle) }
+    }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -193,6 +217,9 @@ public final class ReaderSettings {
         self.backgroundPrivacyBlur = defaults.object(forKey: Keys.backgroundPrivacyBlur) as? Bool ?? true
         self.cbrImportPreference = defaults.string(forKey: Keys.cbrImportPreference)
             .flatMap(CBRImportPreference.init(rawValue:)) ?? .askEveryTime
+        self.autoSplitWideSpreads = defaults.object(forKey: Keys.autoSplitWideSpreads) as? Bool ?? true
+        self.pageTransitionStyle = defaults.string(forKey: Keys.pageTransitionStyle)
+            .flatMap(PageTransitionStyle.init(rawValue:)) ?? .slide
     }
 
     /// AI 角标动态联动 (SPEC §5.2)

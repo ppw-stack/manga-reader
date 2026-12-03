@@ -60,6 +60,11 @@ struct ImmersiveReaderView: View {
     @State private var aiInferenceProgress: (done: Int, total: Int)?
     @State private var aiEnhanceTask: Task<Void, Never>?
     @State private var widePageIndices: Set<Int> = []
+    @State private var currentDisplayIndex: Int = 0
+    @State private var temporarilyViewingFullSpread = false
+    @State private var isViewportPortrait = true
+    @State private var sessionStartDate = Date()
+    @State private var sessionPagesTurned = 0
     @State private var zipReader: ZipArchiveReader?
     @State private var rarReader: RarArchiveReader?
     @State private var remoteZipReader: RemoteZipArchiveReader?
@@ -96,24 +101,94 @@ struct ImmersiveReaderView: View {
             ?? PageSpread(pages: [volume.currentPage])
     }
 
+    private var isAutoSplitActive: Bool {
+        settings.layoutMode == .singlePage
+            && isViewportPortrait
+            && settings.autoSplitWideSpreads
+            && !temporarilyViewingFullSpread
+    }
+
+    private var displayPages: [DisplayPage] {
+        WideSpreadSplitPlanner.buildDisplayPages(
+            totalPages: volume.totalPages,
+            widePages: widePageIndices,
+            direction: settings.readingDirection,
+            autoSplitEnabled: isAutoSplitActive
+        )
+    }
+
+    private var currentDisplayPage: DisplayPage {
+        let pages = displayPages
+        guard !pages.isEmpty else { return DisplayPage(physicalPage: volume.currentPage, half: .full) }
+        let safeIdx = max(0, min(currentDisplayIndex, pages.count - 1))
+        return pages[safeIdx]
+    }
+
+    private var isPageCurlActive: Bool {
+        settings.layoutMode == .singlePage && settings.pageTransitionStyle == .pageCurl
+    }
+
     var body: some View {
         ZStack {
             ThemeTokens.readerCanvasColor(for: settings.canvasTheme)
                 .ignoresSafeArea()
 
-            // 全屏 Aspect Fit 漫画画布
-            readerCanvas
-                .ignoresSafeArea()
-                .simultaneousGesture(swipePagingGesture)
-                .onLongPressGesture(minimumDuration: 0.25, pressing: { pressing in
-                    if settings.aiSuperResEnabled {
-                        isComparingOriginal = pressing
+            // 全屏 Aspect Fit 漫画画布（实时监听视口纵横比供竖屏拆页判断）
+            GeometryReader { geo in
+                readerCanvas
+                    .onAppear {
+                        isViewportPortrait = geo.size.height >= geo.size.width
                     }
-                }, perform: {})
+                    .onChange(of: geo.size) { _, newSize in
+                        isViewportPortrait = newSize.height >= newSize.width
+                    }
+            }
+            .ignoresSafeArea()
+            .simultaneousGesture(isPageCurlActive ? nil : swipePagingGesture)
+            .onLongPressGesture(minimumDuration: 0.25, pressing: { pressing in
+                if settings.aiSuperResEnabled {
+                    isComparingOriginal = pressing
+                }
+            }, perform: {})
 
             // 左上角动态 AI 角标 + 右下角长按对比浮标 (SPEC §5.2)
             if let badgeText = settings.aiOverlayBadgeText {
                 aiOverlayBadges(badgeText: badgeText)
+            }
+
+            // 竖屏宽图跨页拆页提示与一键看全图切换胶囊 (SPEC v1.2 §2.1)
+            if overlayState == .hidden
+                && settings.layoutMode == .singlePage
+                && isViewportPortrait
+                && settings.autoSplitWideSpreads
+                && widePageIndices.contains(volume.currentPage) {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Button {
+                            withAnimation(.snappy) {
+                                temporarilyViewingFullSpread.toggle()
+                                syncDisplayIndexToPhysicalPage(volume.currentPage)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: temporarilyViewingFullSpread ? "rectangle.split.2x1" : "arrow.up.left.and.arrow.down.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(temporarilyViewingFullSpread
+                                     ? "完整跨页 · 恢复拆页"
+                                     : "\(currentDisplayPage.half.badgeText ?? "跨页") · 点此看全图")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(.white.opacity(0.9))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(.black.opacity(0.58), in: Capsule())
+                        }
+                        .padding(.leading, 14)
+                        .padding(.bottom, 18)
+                        Spacer()
+                    }
+                }
             }
 
             // 纯净阅读态右下角极简页码角标
@@ -186,8 +261,11 @@ struct ImmersiveReaderView: View {
             return .handled
         }
         .onAppear {
+            sessionStartDate = Date()
+            sessionPagesTurned = 0
             applyKeepScreenAwake(settings.keepScreenAwake)
             openArchiveIfLocal()
+            syncDisplayIndexToPhysicalPage(volume.currentPage)
             loadVisiblePages()
             setupExternalInputController()
             if horizontalSizeClass == .regular && settings.layoutMode == .singlePage {
@@ -202,11 +280,19 @@ struct ImmersiveReaderView: View {
             kavitaProgressSyncTask?.cancel()
             aiEnhanceTask?.cancel()
             syncKavitaProgressImmediately(page: volume.currentPage)
+            recordReadingSessionIfAllowed()
         }
         .onChange(of: settings.keepScreenAwake) { _, awake in
             applyKeepScreenAwake(awake)
         }
-        .onChange(of: volume.currentPage) { _, newPage in
+        .onChange(of: volume.currentPage) { oldPage, newPage in
+            if oldPage != newPage {
+                sessionPagesTurned += 1
+                temporarilyViewingFullSpread = false
+                if currentDisplayPage.physicalPage != newPage {
+                    syncDisplayIndexToPhysicalPage(newPage)
+                }
+            }
             persistReadingProgress(newPage: newPage)
             loadVisiblePages()
         }
@@ -307,22 +393,71 @@ struct ImmersiveReaderView: View {
         }
     }
 
+    private func syncDisplayIndexToPhysicalPage(_ physicalPage: Int) {
+        currentDisplayIndex = WideSpreadSplitPlanner.firstDisplayIndex(
+            forPhysicalPage: physicalPage,
+            in: displayPages
+        )
+    }
+
     private func goToNextPage() {
+        if settings.layoutMode == .singlePage {
+            let pages = displayPages
+            let nextIdx = min(max(0, pages.count - 1), currentDisplayIndex + 1)
+            if nextIdx != currentDisplayIndex, nextIdx < pages.count {
+                let applyChange = {
+                    currentDisplayIndex = nextIdx
+                    volume.currentPage = pages[nextIdx].physicalPage
+                }
+                if settings.pageTransitionStyle == .none {
+                    applyChange()
+                } else {
+                    withAnimation(.easeOut(duration: 0.16), applyChange)
+                }
+            }
+            return
+        }
+
         let step = (settings.layoutMode == .doublePage && !currentSpread.isWideSolo) ? currentSpread.pages.count : 1
         let target = min(volume.totalPages, volume.currentPage + step)
         if target != volume.currentPage {
-            withAnimation(.easeOut(duration: 0.16)) {
+            if settings.pageTransitionStyle == .none {
                 volume.currentPage = target
+            } else {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    volume.currentPage = target
+                }
             }
         }
     }
 
     private func goToPreviousPage() {
+        if settings.layoutMode == .singlePage {
+            let pages = displayPages
+            let prevIdx = max(0, currentDisplayIndex - 1)
+            if prevIdx != currentDisplayIndex, prevIdx < pages.count {
+                let applyChange = {
+                    currentDisplayIndex = prevIdx
+                    volume.currentPage = pages[prevIdx].physicalPage
+                }
+                if settings.pageTransitionStyle == .none {
+                    applyChange()
+                } else {
+                    withAnimation(.easeOut(duration: 0.16), applyChange)
+                }
+            }
+            return
+        }
+
         let step = (settings.layoutMode == .doublePage) ? 2 : 1
         let target = max(1, volume.currentPage - step)
         if target != volume.currentPage {
-            withAnimation(.easeOut(duration: 0.16)) {
+            if settings.pageTransitionStyle == .none {
                 volume.currentPage = target
+            } else {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    volume.currentPage = target
+                }
             }
         }
     }
@@ -366,15 +501,49 @@ struct ImmersiveReaderView: View {
                     handleSingleTap(normalizedPoint: normalized)
                 }
             }
+        } else if isPageCurlActive {
+            #if canImport(UIKit)
+            let pages = displayPages
+            let revision = decodedPages.count * 1000 + enhancedPages.count * 10 + (isComparingOriginal ? 1 : 0) + (temporarilyViewingFullSpread ? 2 : 0)
+            ReaderPageCurlView(
+                totalCount: max(1, pages.count),
+                currentIndex: currentDisplayIndex,
+                isRTL: isRTL,
+                isTouchLocked: isTouchLocked,
+                backgroundColor: UIColor(ThemeTokens.readerCanvasColor(for: settings.canvasTheme)),
+                imageRevision: revision,
+                imageProvider: { idx in
+                    guard idx >= 0, idx < pages.count else { return nil }
+                    let dp = pages[idx]
+                    ensurePageDecoded(pageNumber: dp.physicalPage)
+                    return resolvedUIImage(for: dp)
+                },
+                onIndexChanged: { newIdx in
+                    guard newIdx >= 0, newIdx < pages.count else { return }
+                    currentDisplayIndex = newIdx
+                    let phys = pages[newIdx].physicalPage
+                    if volume.currentPage != phys {
+                        volume.currentPage = phys
+                    } else {
+                        loadVisiblePages()
+                    }
+                },
+                onSingleTapNormalized: { point in
+                    handleSingleTap(normalizedPoint: point)
+                }
+            )
+            #else
+            singleZoomablePage(displayPage: currentDisplayPage)
+            #endif
         } else {
-            singleZoomablePage(pageNumber: volume.currentPage)
+            singleZoomablePage(displayPage: currentDisplayPage)
         }
     }
 
     @ViewBuilder
-    private func singleZoomablePage(pageNumber: Int) -> some View {
+    private func singleZoomablePage(displayPage: DisplayPage) -> some View {
         #if canImport(UIKit)
-        if let uiImg = resolvedUIImage(for: pageNumber) {
+        if let uiImg = resolvedUIImage(for: displayPage) {
             ReaderZoomablePageView(
                 image: uiImg,
                 isLiveTextEnabled: isLiveTextEnabled,
@@ -387,12 +556,12 @@ struct ImmersiveReaderView: View {
                 }
             )
         } else {
-            fallbackPagePlaceholder(pageNumber: pageNumber)
+            fallbackPagePlaceholder(pageNumber: displayPage.physicalPage)
                 .contentShape(Rectangle())
                 .onTapGesture { handleInputAction(.toggleHUD) }
         }
         #else
-        fallbackPagePlaceholder(pageNumber: pageNumber)
+        fallbackPagePlaceholder(pageNumber: displayPage.physicalPage)
         #endif
     }
 
@@ -430,16 +599,27 @@ struct ImmersiveReaderView: View {
     }
 
     #if canImport(UIKit)
+    private func resolvedUIImage(for displayPage: DisplayPage) -> UIImage? {
+        guard let baseCG = resolvedCGImage(for: displayPage.physicalPage) else { return nil }
+        let finalCG = WideSpreadSplitPlanner.cropHalf(from: baseCG, half: displayPage.half)
+        return UIImage(cgImage: finalCG)
+    }
+
     private func resolvedUIImage(for pageNumber: Int) -> UIImage? {
+        guard let cg = resolvedCGImage(for: pageNumber) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    private func resolvedCGImage(for pageNumber: Int) -> CGImage? {
         if settings.aiSuperResEnabled && !isComparingOriginal, let enhanced = enhancedPages[pageNumber] {
-            return UIImage(cgImage: enhanced)
+            return enhanced
         }
         if let cg = decodedPages[pageNumber] {
-            return UIImage(cgImage: cg)
+            return cg
         }
         let key = "\(volume.id.uuidString)_\(max(0, pageNumber - 1))"
         if let cached = preloadCache.image(forKey: key) {
-            return UIImage(cgImage: cached)
+            return cached
         }
         // 严禁在异步加载第 N 页时回退展示封面/第 1 页，避免翻页闪屏
         return nil
@@ -717,6 +897,33 @@ struct ImmersiveReaderView: View {
                     }
                     .pickerStyle(.segmented)
                     .frame(width: 140)
+                }
+
+                if settings.layoutMode == .singlePage && isViewportPortrait {
+                    Toggle("竖屏宽图跨页自动拆页", isOn: $bindable.autoSplitWideSpreads)
+                        .font(.system(size: 13))
+                        .foregroundStyle(ThemeTokens.readerTextPrimary)
+                        .tint(ThemeTokens.readerAccentBlue)
+                        .onChange(of: settings.autoSplitWideSpreads) { _, _ in
+                            temporarilyViewingFullSpread = false
+                            syncDisplayIndexToPhysicalPage(volume.currentPage)
+                        }
+                }
+
+                if settings.layoutMode != .webtoon {
+                    HStack {
+                        Text("翻页动画")
+                            .font(.system(size: 13))
+                            .foregroundStyle(ThemeTokens.readerTextPrimary)
+                        Spacer()
+                        Picker("翻页动画", selection: $bindable.pageTransitionStyle) {
+                            ForEach(PageTransitionStyle.allCases) { style in
+                                Text(style.title).tag(style)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 210)
+                    }
                 }
 
             case .cropBorders:
@@ -1167,7 +1374,7 @@ struct ImmersiveReaderView: View {
                    let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
                     preloadCache.store(cg, forKey: key)
                     await MainActor.run {
-                        if cg.width > cg.height { widePageIndices.insert(pageNumber) }
+                        if WideSpreadSplitPlanner.isWideSpread(width: cg.width, height: cg.height) { widePageIndices.insert(pageNumber) }
                         let finalImg = settings.autoCropBorders
                             ? BorderCropDetector.cropBorders(from: cg, tolerance: settings.cropTolerance)
                             : cg
@@ -1183,7 +1390,7 @@ struct ImmersiveReaderView: View {
                    let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
                     preloadCache.store(cg, forKey: key)
                     await MainActor.run {
-                        if cg.width > cg.height { widePageIndices.insert(pageNumber) }
+                        if WideSpreadSplitPlanner.isWideSpread(width: cg.width, height: cg.height) { widePageIndices.insert(pageNumber) }
                         let finalImg = settings.autoCropBorders
                             ? BorderCropDetector.cropBorders(from: cg, tolerance: settings.cropTolerance)
                             : cg
@@ -1199,7 +1406,7 @@ struct ImmersiveReaderView: View {
                    let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
                     preloadCache.store(cg, forKey: key)
                     await MainActor.run {
-                        if cg.width > cg.height { widePageIndices.insert(pageNumber) }
+                        if WideSpreadSplitPlanner.isWideSpread(width: cg.width, height: cg.height) { widePageIndices.insert(pageNumber) }
                         let finalImg = settings.autoCropBorders
                             ? BorderCropDetector.cropBorders(from: cg, tolerance: settings.cropTolerance)
                             : cg
@@ -1212,7 +1419,7 @@ struct ImmersiveReaderView: View {
         }
 
         guard let img = rawCG else { return }
-        if img.width > img.height {
+        if WideSpreadSplitPlanner.isWideSpread(width: img.width, height: img.height) {
             widePageIndices.insert(pageNumber)
         }
         let finalImg = settings.autoCropBorders
@@ -1298,6 +1505,23 @@ struct ImmersiveReaderView: View {
         Task.detached(priority: .utility) {
             try? await KavitaClient.shared.saveProgress(sourceID: sourceID, progress: dto)
         }
+    }
+
+    /// 纯本地阅读流水记录（无痕模式或隐私书架严禁写入，SPEC v1.2 §4.2 & §7）
+    private func recordReadingSessionIfAllowed() {
+        guard !settings.incognitoMode else { return }
+        guard !(volume.series?.isPrivateVault ?? false) else { return }
+        let elapsed = Int(Date().timeIntervalSince(sessionStartDate))
+        guard elapsed >= 5 || sessionPagesTurned > 0 else { return }
+        let log = ReadingSessionLog(
+            seriesID: volume.series?.id ?? volume.id,
+            volumeID: volume.id,
+            startedAt: sessionStartDate,
+            durationSeconds: max(1, elapsed),
+            pagesRead: max(1, sessionPagesTurned)
+        )
+        modelContext.insert(log)
+        try? modelContext.save()
     }
 
     private func applyKeepScreenAwake(_ awake: Bool) {

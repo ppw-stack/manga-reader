@@ -90,6 +90,11 @@ struct SettingsView: View {
 
             // 3. 隐私与安全
             Section("隐私与安全") {
+                NavigationLink {
+                    ReadingStatsView()
+                } label: {
+                    Label("本地阅读统计", systemImage: "chart.bar.xaxis")
+                }
                 Toggle(isOn: $bindableSettings.faceIDVaultEnabled) {
                     Label("生物识别与私密书架 (Face ID)", systemImage: "faceid")
                 }

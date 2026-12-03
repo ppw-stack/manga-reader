@@ -21,6 +21,9 @@ struct BookshelfView: View {
     @Query(sort: \ComicSeries.lastReadAt, order: .reverse)
     private var allSeries: [ComicSeries]
 
+    @Query(sort: \SmartCollection.sortOrder)
+    private var customSmartCollections: [SmartCollection]
+
     let onOpenVolume: (ComicVolume) -> Void
     let onSwitchToRemoteLibrary: () -> Void
 
@@ -31,13 +34,20 @@ struct BookshelfView: View {
     @State private var showingPrivateVault = false
     @State private var showImportDialog = false
     @State private var showFileImporter = false
+    @State private var showCreateSmartCollectionSheet = false
+    @State private var activeSmartCollectionTitle: String?
+    @State private var activeSmartCollectionRule: SmartCollectionRule?
+    @State private var activeManualCollectionName: String?
     @State private var pendingCBRURL: URL?
     @State private var importErrorMessage: String?
     @State private var scanner = RemoteLibraryScanner.shared
 
+    private var vaultScopedSeries: [ComicSeries] {
+        allSeries.filter { $0.isPrivateVault == showingPrivateVault }
+    }
+
     private var visibleSeries: [ComicSeries] {
-        allSeries.filter { series in
-            if series.isPrivateVault != showingPrivateVault { return false }
+        let base = vaultScopedSeries.filter { series in
             if !searchText.isEmpty {
                 let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !series.title.localizedCaseInsensitiveContains(q)
@@ -45,19 +55,39 @@ struct BookshelfView: View {
                     return false
                 }
             }
-            switch selectedFilter {
-            case .all:
-                return true
-            case .reading:
-                return series.volumes.contains { $0.currentPage > 1 && !$0.isRead }
-            case .collections:
-                return series.collectionName != nil
-            case .local:
-                return series.sourceType == .local
-            case .nasStreaming:
-                return series.sourceType != .local
+            return true
+        }
+
+        switch selectedFilter {
+        case .all:
+            return base
+        case .reading:
+            return base.filter { $0.volumes.contains { $0.currentPage > 1 && !$0.isRead } }
+        case .collections:
+            if let rule = activeSmartCollectionRule {
+                return SmartCollectionEvaluator.filter(seriesList: base, rule: rule)
+            }
+            if let manual = activeManualCollectionName {
+                return base.filter { $0.collectionName == manual }
+            }
+            return base.filter { $0.collectionName != nil }
+        case .local:
+            return base.filter { $0.sourceType == .local }
+        case .nasStreaming:
+            return base.filter { $0.sourceType != .local }
+        }
+    }
+
+    private var manualCollectionGroups: [(name: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for s in vaultScopedSeries {
+            if let col = s.collectionName?.trimmingCharacters(in: .whitespacesAndNewlines), !col.isEmpty {
+                counts[col, default: 0] += 1
             }
         }
+        return counts
+            .map { (name: $0.key, count: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private var totalVolumesCount: Int {
@@ -107,10 +137,17 @@ struct BookshelfView: View {
                             continueReadingCard(series: series, volume: volume)
                         }
 
-                        if isGridView {
-                            bookshelfGrid
+                        if selectedFilter == .collections && activeSmartCollectionRule == nil && activeManualCollectionName == nil {
+                            collectionsHubView
                         } else {
-                            bookshelfList
+                            if selectedFilter == .collections {
+                                activeCollectionHeaderBar
+                            }
+                            if isGridView {
+                                bookshelfGrid
+                            } else {
+                                bookshelfList
+                            }
                         }
                     }
                     .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
@@ -151,6 +188,13 @@ struct BookshelfView: View {
                         .foregroundStyle(showingPrivateVault ? ThemeTokens.accentPrimary : ThemeTokens.textPrimary)
                 }
 
+                NavigationLink {
+                    ReadingStatsView()
+                } label: {
+                    Image(systemName: "chart.bar.xaxis")
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                }
+
                 Button {
                     withAnimation(.snappy) { isGridView.toggle() }
                 } label: {
@@ -172,6 +216,16 @@ struct BookshelfView: View {
             }
         }
         .searchable(text: $searchText, isPresented: $isSearchActive, prompt: "搜索书名或作者")
+        .onChange(of: selectedFilter) { _, newFilter in
+            if newFilter != .collections {
+                activeSmartCollectionRule = nil
+                activeSmartCollectionTitle = nil
+                activeManualCollectionName = nil
+            }
+        }
+        .sheet(isPresented: $showCreateSmartCollectionSheet) {
+            CreateSmartCollectionSheet()
+        }
         .confirmationDialog("导入漫画", isPresented: $showImportDialog, titleVisibility: .visible) {
             Button("从「文件」App 导入 (CBZ / CBR / ZIP / PDF)") {
                 showFileImporter = true
@@ -539,6 +593,259 @@ struct BookshelfView: View {
             try ComicImporter.importLocalArchive(from: url, into: modelContext, repackageCBRToCBZ: repackageCBR)
         } catch {
             importErrorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - 智能合集与手动合集视图 (SPEC v1.2 §4.1)
+
+    private var activeCollectionHeaderBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                withAnimation(.snappy) {
+                    activeSmartCollectionRule = nil
+                    activeSmartCollectionTitle = nil
+                    activeManualCollectionName = nil
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("全部合集")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(ThemeTokens.accentPrimary)
+            }
+
+            Text("·")
+                .foregroundStyle(ThemeTokens.textMuted)
+
+            Text(activeSmartCollectionTitle ?? activeManualCollectionName ?? "")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(ThemeTokens.textPrimary)
+                .lineLimit(1)
+
+            Spacer()
+
+            Text("\(visibleSeries.count) 部")
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(ThemeTokens.textSecondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .lightSurfaceCard(cornerRadius: 12)
+    }
+
+    private var collectionsHubView: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            // 1. 智能合集分组
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("智能合集")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                    Spacer()
+                    Button {
+                        showCreateSmartCollectionSheet = true
+                    } label: {
+                        Label("新建规则", systemImage: "plus.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(ThemeTokens.accentPrimary)
+                    }
+                }
+
+                VStack(spacing: 10) {
+                    ForEach(BuiltInSmartCollection.all) { item in
+                        let count = SmartCollectionEvaluator.filter(seriesList: vaultScopedSeries, rule: item.rule).count
+                        smartCollectionRow(
+                            title: item.name,
+                            subtitle: item.subtitle,
+                            icon: item.iconName,
+                            count: count
+                        ) {
+                            withAnimation(.snappy) {
+                                activeSmartCollectionTitle = item.name
+                                activeSmartCollectionRule = item.rule
+                                activeManualCollectionName = nil
+                            }
+                        }
+                    }
+
+                    ForEach(customSmartCollections) { custom in
+                        let rule = custom.rule
+                        let count = SmartCollectionEvaluator.filter(seriesList: vaultScopedSeries, rule: rule).count
+                        smartCollectionRow(
+                            title: custom.name,
+                            subtitle: "自定义智能合集",
+                            icon: custom.iconName,
+                            count: count
+                        ) {
+                            withAnimation(.snappy) {
+                                activeSmartCollectionTitle = custom.name
+                                activeSmartCollectionRule = rule
+                                activeManualCollectionName = nil
+                            }
+                        }
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                modelContext.delete(custom)
+                                try? modelContext.save()
+                            } label: {
+                                Label("删除智能合集", systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. 手动合集分组
+            VStack(alignment: .leading, spacing: 10) {
+                Text("手动合集")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(ThemeTokens.textPrimary)
+
+                if manualCollectionGroups.isEmpty {
+                    Text("暂无手动合集，可在作品详情页点击「加入合集」创建。")
+                        .font(.footnote)
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .lightSurfaceCard()
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(manualCollectionGroups, id: \.name) { group in
+                            smartCollectionRow(
+                                title: group.name,
+                                subtitle: "手动整理合集",
+                                icon: "folder.fill",
+                                count: group.count
+                            ) {
+                                withAnimation(.snappy) {
+                                    activeManualCollectionName = group.name
+                                    activeSmartCollectionRule = nil
+                                    activeSmartCollectionTitle = nil
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func smartCollectionRow(
+        title: String,
+        subtitle: String,
+        icon: String,
+        count: Int,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(ThemeTokens.accentPrimary)
+                    .frame(width: 36, height: 36)
+                    .background(ThemeTokens.accentPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                }
+
+                Spacer()
+
+                Text("\(count)")
+                    .font(.system(size: 13, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(ThemeTokens.textSecondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(ThemeTokens.textMuted)
+            }
+            .padding(12)
+            .lightSurfaceCard()
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 新建自定义智能合集弹窗 (SPEC v1.2 §4.1)
+struct CreateSmartCollectionSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+
+    @State private var name = ""
+    @State private var readingStatus: SmartCollectionReadingStatus = .any
+    @State private var offlineOnly = false
+    @State private var directionFilter: String = "any"
+    @State private var tagKeyword = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("合集名称") {
+                    TextField("例如：科幻离线收藏", text: $name)
+                }
+
+                Section("筛选条件（全部满足）") {
+                    Picker("阅读状态", selection: $readingStatus) {
+                        ForEach(SmartCollectionReadingStatus.allCases) { st in
+                            Text(st.rawValue).tag(st)
+                        }
+                    }
+
+                    Picker("阅读方向", selection: $directionFilter) {
+                        Text("不限").tag("any")
+                        Text("右翻 RTL（日漫）").tag("rtl")
+                        Text("左翻 LTR（美漫/国漫）").tag("ltr")
+                        Text("条漫模式").tag("webtoon")
+                    }
+
+                    Toggle("仅包含本地离线可读作品", isOn: $offlineOnly)
+
+                    TextField("标签或标题关键词（可选）", text: $tagKeyword)
+                        .textInputAutocapitalization(.never)
+                }
+            }
+            .navigationTitle("新建智能合集")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        let dir: ReadingDirection? = switch directionFilter {
+                        case "rtl": .rtl
+                        case "ltr": .ltr
+                        case "webtoon": .webtoon
+                        default: nil
+                        }
+                        let rule = SmartCollectionRule(
+                            readingStatus: readingStatus,
+                            offlineOnly: offlineOnly,
+                            direction: dir,
+                            tagKeyword: tagKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : tagKeyword
+                        )
+                        let collection = SmartCollection(
+                            name: trimmed,
+                            iconName: "sparkles.rectangle.stack",
+                            rule: rule
+                        )
+                        modelContext.insert(collection)
+                        try? modelContext.save()
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
         }
     }
 }
