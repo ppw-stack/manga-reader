@@ -808,6 +808,21 @@ struct RemoteDirectoryBrowserView: View {
                 .sheet(isPresented: $showCloudAuthSheet) {
                     CloudDriveAuthSheet(provider: source.protocolType == .aliyun ? .aliyun : .baidu)
                 }
+            } else if displayedItems.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 36))
+                        .foregroundStyle(ThemeTokens.textMuted)
+                    Text("当前目录为空")
+                        .font(.headline)
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                    Button("重新加载") {
+                        loadCurrentDirectory()
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ThemeTokens.accentPrimary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {

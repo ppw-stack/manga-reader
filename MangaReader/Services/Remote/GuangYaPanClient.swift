@@ -297,9 +297,13 @@ public final class GuangYaPanClient: Sendable {
         request.setValue(credential.clientID.isEmpty ? GuangYaPanAuthService.clientIDMac : credential.clientID, forHTTPHeaderField: "X-Client-Id")
         request.setValue(credential.deviceID, forHTTPHeaderField: "X-Device-Id")
         request.setValue(credential.deviceID, forHTTPHeaderField: "did")
-        request.setValue("6", forHTTPHeaderField: "dt")
+        request.setValue(credential.isClientMode ? "6" : "4", forHTTPHeaderField: "dt")
         request.setValue("1.1.2", forHTTPHeaderField: "av")
         request.setValue("1010", forHTTPHeaderField: "vc")
+        request.setValue("https://www.guangyapan.com", forHTTPHeaderField: "Origin")
+        request.setValue("https://www.guangyapan.com/", forHTTPHeaderField: "Referer")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
+        request.setValue(Self.generateTraceparent(), forHTTPHeaderField: "traceparent")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
@@ -307,8 +311,15 @@ public final class GuangYaPanClient: Sendable {
         let (data, response) = try await session.data(for: request)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw GuangYaPanClientError.invalidResponse("HTTP \(statusCode) 非 JSON 响应")
+            let preview = String(decoding: data.prefix(160), as: UTF8.self)
+            throw GuangYaPanClientError.invalidResponse("HTTP \(statusCode) 非 JSON 响应: \(preview)")
         }
         return (obj, statusCode)
+    }
+
+    private static func generateTraceparent() -> String {
+        let traceID = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        let spanID = (0..<8).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        return "00-\(traceID)-\(spanID)-01"
     }
 }

@@ -37,6 +37,12 @@ public final class KeychainService: Sendable {
         addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(addQuery as CFDictionary, nil)
+        #if targetEnvironment(simulator)
+        if status == errSecMissingEntitlement {
+            UserDefaults.standard.set(secret, forKey: simulatorFallbackKey(for: account))
+            return
+        }
+        #endif
         guard status == errSecSuccess else {
             throw KeychainError.unexpectedStatus(status)
         }
@@ -52,10 +58,14 @@ public final class KeychainService: Sendable {
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
-            return nil
+        if status == errSecSuccess, let data = result as? Data {
+            return String(data: data, encoding: .utf8)
         }
-        return String(data: data, encoding: .utf8)
+        #if targetEnvironment(simulator)
+        return UserDefaults.standard.string(forKey: simulatorFallbackKey(for: account))
+        #else
+        return nil
+        #endif
     }
 
     public func deleteSecret(forAccount account: String) {
@@ -65,5 +75,14 @@ public final class KeychainService: Sendable {
             kSecAttrAccount as String: account
         ]
         SecItemDelete(query as CFDictionary)
+        #if targetEnvironment(simulator)
+        UserDefaults.standard.removeObject(forKey: simulatorFallbackKey(for: account))
+        #endif
     }
+
+    #if targetEnvironment(simulator)
+    private func simulatorFallbackKey(for account: String) -> String {
+        "sim_keychain_fallback::\(serviceName)::\(account)"
+    }
+    #endif
 }

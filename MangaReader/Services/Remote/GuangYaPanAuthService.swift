@@ -197,10 +197,15 @@ public final class GuangYaPanAuthService: Sendable {
         let deviceID = Self.generateDeviceID()
         let cid = Self.clientIDWeb
 
-        // Step 1: captcha/init
+        // Step 1: /v1/shield/captcha/init (对齐 guangyaclient)
         let initJSON = try await postJSON(
-            urlString: "\(Self.accountBaseURL)/v1/auth/captcha/init",
-            payload: ["phone_number": phone, "client_id": cid],
+            urlString: "\(Self.accountBaseURL)/v1/shield/captcha/init",
+            payload: [
+                "client_id": cid,
+                "action": "POST:/v1/auth/verification",
+                "device_id": deviceID,
+                "meta": ["phone_number": phone]
+            ],
             clientID: cid,
             deviceID: deviceID
         )
@@ -213,16 +218,17 @@ public final class GuangYaPanAuthService: Sendable {
             throw GuangYaPanAuthError.invalidResponse("未返回 captcha_token")
         }
 
-        // Step 2: verification (发送短信验证码)
+        // Step 2: /v1/auth/verification (x-captcha-token 放请求头)
         let sendJSON = try await postJSON(
             urlString: "\(Self.accountBaseURL)/v1/auth/verification",
             payload: [
                 "phone_number": phone,
-                "captcha_token": captchaToken,
+                "target": "ANY",
                 "client_id": cid
             ],
             clientID: cid,
-            deviceID: deviceID
+            deviceID: deviceID,
+            extraHeaders: ["x-captcha-token": captchaToken]
         )
         try Self.throwIfServerError(sendJSON, prefix: "发送短信验证码失败")
         let verificationID = (sendJSON["verification_id"] as? String) ?? ""
@@ -242,12 +248,12 @@ public final class GuangYaPanAuthService: Sendable {
         let cid = Self.clientIDWeb
         let cleanCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // Step 3: verification/verify
+        // Step 3: /v1/auth/verification/verify (字段名为 verification_code)
         let verifyJSON = try await postJSON(
             urlString: "\(Self.accountBaseURL)/v1/auth/verification/verify",
             payload: [
                 "verification_id": sms.verificationID,
-                "code": cleanCode,
+                "verification_code": cleanCode,
                 "client_id": cid
             ],
             clientID: cid,
@@ -258,18 +264,18 @@ public final class GuangYaPanAuthService: Sendable {
             throw GuangYaPanAuthError.invalidResponse("未返回 verification_token")
         }
 
-        // Step 4: signin
+        // Step 4: /v1/auth/signin (x-captcha-token 放请求头，字段为 username + verification_code)
         let signinJSON = try await postJSON(
             urlString: "\(Self.accountBaseURL)/v1/auth/signin",
             payload: [
-                "code": cleanCode,
+                "verification_code": cleanCode,
                 "verification_token": verificationToken,
-                "phone_number": sms.phoneNumber,
-                "captcha_token": sms.captchaToken,
+                "username": sms.phoneNumber,
                 "client_id": cid
             ],
             clientID: cid,
-            deviceID: sms.deviceID
+            deviceID: sms.deviceID,
+            extraHeaders: ["x-captcha-token": sms.captchaToken]
         )
         try Self.throwIfServerError(signinJSON, prefix: "短信登录失败")
         guard let cred = Self.extractCredential(from: signinJSON, deviceID: sms.deviceID, clientID: cid, isClientMode: false) else {
@@ -397,8 +403,18 @@ public final class GuangYaPanAuthService: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue("https://www.guangyapan.com", forHTTPHeaderField: "Origin")
+        request.setValue("https://www.guangyapan.com/", forHTTPHeaderField: "Referer")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
         request.setValue(clientID, forHTTPHeaderField: "X-Client-Id")
         request.setValue(deviceID, forHTTPHeaderField: "X-Device-Id")
+        request.setValue("0.0.1", forHTTPHeaderField: "x-client-version")
+        request.setValue("PC-Chrome", forHTTPHeaderField: "x-device-name")
+        request.setValue("MacIntel", forHTTPHeaderField: "x-os-version")
+        request.setValue("1", forHTTPHeaderField: "x-platform-version")
+        request.setValue("301", forHTTPHeaderField: "x-protocol-version")
+        request.setValue("9.0.2", forHTTPHeaderField: "x-sdk-version")
+        request.setValue("wdi10.\(deviceID)\(Self.generateDeviceID())", forHTTPHeaderField: "x-device-sign")
         for (k, v) in extraHeaders {
             request.setValue(v, forHTTPHeaderField: k)
         }
