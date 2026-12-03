@@ -131,16 +131,6 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(ThemeTokens.canvasBase.ignoresSafeArea())
         .navigationTitle("设置")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                PillBadge(
-                    text: "状态正常",
-                    foreground: ThemeTokens.statusSuccess,
-                    background: ThemeTokens.statusSuccess.opacity(0.14),
-                    icon: "checkmark.circle.fill"
-                )
-            }
-        }
         .onAppear {
             breakdown = StorageManager.shared.calculateBreakdown()
         }
