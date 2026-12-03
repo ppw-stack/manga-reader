@@ -96,6 +96,6 @@ final class MetadataScraperTests: XCTestCase {
         XCTAssertEqual(list[0].summary, "Guts, a former mercenary...\n\nDark fantasy.")
         XCTAssertEqual(list[0].isOngoing, true)
         XCTAssertEqual(list[0].score, 9.3)
-        XCTAssertEqual(list[0].tags, ["动作", "黑暗奇幻", "1989年"])
+        XCTAssertEqual(list[0].tags, ["Action", "Dark Fantasy", "1989年"])
     }
 }

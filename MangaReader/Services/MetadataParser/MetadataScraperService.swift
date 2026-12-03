@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // MARK: - Provider & Candidate Models
 
 public enum MetadataSourceProvider: String, CaseIterable, Sendable, Identifiable {
-    case auto = "自动（中文优先）"
+    case auto = "自动（Bangumi 优先）"
     case bangumi = "Bangumi"
     case anilist = "AniList"
 
@@ -15,7 +15,7 @@ public enum MetadataSourceProvider: String, CaseIterable, Sendable, Identifiable
 
     public var shortName: String {
         switch self {
-        case .auto: return "中文优先"
+        case .auto: return "自动"
         case .bangumi: return "Bangumi"
         case .anilist: return "AniList"
         }
@@ -80,7 +80,6 @@ public enum BangumiMetadataParser {
         let date: String?
         let air_date: String?
         let score: Double?
-        let series: Bool?
         let rating: Rating?
         let images: Images?
         let tags: [Tag]?
@@ -148,37 +147,7 @@ public enum BangumiMetadataParser {
 
     public static func parseSearchResponse(_ data: Data) throws -> [MetadataCandidate] {
         let resp = try JSONDecoder().decode(SearchResponse.self, from: data)
-        let items = resp.data ?? []
-        // 优先排：系列条目(series==true) + 有中文译名 + 有中文简介，避免单行本日文条目排在最前面
-        let sorted = items.enumerated().sorted { lhs, rhs in
-            let lScore = chinesePreferenceScore(lhs.element)
-            let rScore = chinesePreferenceScore(rhs.element)
-            if lScore != rScore { return lScore > rScore }
-            return lhs.offset < rhs.offset
-        }
-        return sorted.map { mapSubject($0.element) }
-    }
-
-    private static func chinesePreferenceScore(_ item: SubjectItem) -> Int {
-        var score = 0
-        if item.series == true { score += 4 }
-        if let cn = item.name_cn, !cn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            score += 2
-        }
-        if let summary = item.summary, containsChineseCharacters(summary) && !containsJapaneseKana(summary) {
-            score += 3
-        } else if let summary = item.summary, containsChineseCharacters(summary) {
-            score += 1
-        }
-        return score
-    }
-
-    private static func containsChineseCharacters(_ text: String) -> Bool {
-        text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
-    }
-
-    private static func containsJapaneseKana(_ text: String) -> Bool {
-        text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) }
+        return (resp.data ?? []).map { mapSubject($0) }
     }
 
     public static func parseSubjectDetail(_ data: Data) throws -> MetadataCandidate {
@@ -352,9 +321,7 @@ public enum AniListMetadataParser {
                 .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
-            var tags = (item.genres ?? [])
-                .filter { !$0.isEmpty }
-                .map { Self.translateGenreToChinese($0) }
+            var tags = (item.genres ?? []).filter { !$0.isEmpty }
             if let year = item.startDate?.year, year > 0 {
                 tags.append("\(year)年")
             }
@@ -382,31 +349,6 @@ public enum AniListMetadataParser {
                 isOngoing: isOngoing,
                 score: score
             )
-        }
-    }
-
-    public static func translateGenreToChinese(_ genre: String) -> String {
-        switch genre.lowercased() {
-        case "action": return "动作"
-        case "adventure": return "冒险"
-        case "comedy": return "喜剧"
-        case "drama": return "剧情"
-        case "ecchi": return "卖肉"
-        case "fantasy": return "奇幻"
-        case "horror": return "恐怖"
-        case "mahou shoujo": return "魔法少女"
-        case "mecha": return "机战"
-        case "music": return "音乐"
-        case "mystery": return "悬疑"
-        case "psychological": return "心理"
-        case "romance": return "恋爱"
-        case "sci-fi": return "科幻"
-        case "slice of life": return "日常"
-        case "sports": return "运动"
-        case "supernatural": return "超自然"
-        case "thriller": return "惊悚"
-        case "dark fantasy": return "黑暗奇幻"
-        default: return genre
         }
     }
 }
@@ -441,17 +383,7 @@ public final class MetadataScraperService: @unchecked Sendable {
             if !bgmResults.isEmpty {
                 return bgmResults
             }
-            // 若英文/罗马音书名在 Bangumi 未直接命中，先查 AniList 拿到日文原名再回查 Bangumi 获取完整中文元数据
-            let alResults = (try? await searchAniList(keyword: keyword)) ?? []
-            if let nativeTitle = alResults.first?.title,
-               !nativeTitle.isEmpty,
-               nativeTitle.lowercased() != keyword.lowercased() {
-                let bridgedBGM = (try? await searchBangumi(keyword: nativeTitle)) ?? []
-                if !bridgedBGM.isEmpty {
-                    return bridgedBGM
-                }
-            }
-            return alResults
+            return try await searchAniList(keyword: keyword)
         }
     }
 
