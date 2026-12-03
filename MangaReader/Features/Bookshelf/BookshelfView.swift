@@ -16,7 +16,9 @@ enum BookshelfFilter: String, CaseIterable, Identifiable {
 struct BookshelfView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(ReaderSettings.self) private var readerSettings
+    @Namespace private var coverZoomNamespace
 
     @Query(sort: \ComicSeries.lastReadAt, order: .reverse)
     private var allSeries: [ComicSeries]
@@ -26,6 +28,7 @@ struct BookshelfView: View {
 
     let onOpenVolume: (ComicVolume) -> Void
     let onSwitchToRemoteLibrary: () -> Void
+    var scrollToTopTrigger: Int = 0
 
     @State private var selectedFilter: BookshelfFilter = .all
     @State private var isGridView = true
@@ -116,45 +119,62 @@ struct BookshelfView: View {
             if visibleSeries.isEmpty && searchText.isEmpty && selectedFilter == .all {
                 emptyStateView
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if scanner.isScanning {
-                            HStack(spacing: 8) {
-                                ProgressView().scaleEffect(0.85)
-                                Text(scanner.statusText.isEmpty ? "正在同步远程书库..." : scanner.statusText)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(ThemeTokens.accentPrimary)
-                                Spacer()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            // 顶部锚点 + 下拉 > 60pt 快捷搜索触发器 (SPEC v1.3 §3.1)
+                            GeometryReader { geo in
+                                Color.clear
+                                    .onChange(of: geo.frame(in: .named("bookshelf_scroll")).minY) { _, minY in
+                                        if minY > 60 && !isSearchActive {
+                                            isSearchActive = true
+                                        }
+                                    }
                             }
-                            .padding(12)
-                            .lightSurfaceCard(cornerRadius: 12)
-                        }
+                            .frame(height: 0)
+                            .id("bookshelf_top")
 
-                        headerStatsRow
-                        filterPillsBar
-
-                        if let (series, volume) = continueReadingPair, selectedFilter == .all, searchText.isEmpty {
-                            continueReadingCard(series: series, volume: volume)
-                        }
-
-                        if selectedFilter == .collections && activeSmartCollectionRule == nil && activeManualCollectionName == nil {
-                            collectionsHubView
-                        } else {
-                            if selectedFilter == .collections {
-                                activeCollectionHeaderBar
+                            if scanner.isScanning {
+                                HStack(spacing: 8) {
+                                    ProgressView().scaleEffect(0.85)
+                                    Text(scanner.statusText.isEmpty ? "正在同步远程书库..." : scanner.statusText)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(ThemeTokens.accentPrimary)
+                                    Spacer()
+                                }
+                                .padding(12)
+                                .lightSurfaceCard(cornerRadius: 12)
                             }
-                            if isGridView {
-                                bookshelfGrid
+
+                            headerStatsRow
+                            filterPillsBar
+
+                            if let (series, volume) = continueReadingPair, selectedFilter == .all, searchText.isEmpty {
+                                continueReadingCard(series: series, volume: volume)
+                            }
+
+                            if selectedFilter == .collections && activeSmartCollectionRule == nil && activeManualCollectionName == nil {
+                                collectionsHubView
                             } else {
-                                bookshelfList
+                                if selectedFilter == .collections {
+                                    activeCollectionHeaderBar
+                                }
+                                if isGridView {
+                                    bookshelfGrid
+                                } else {
+                                    bookshelfList
+                                }
                             }
+                        }
+                        .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
+                        .padding(.bottom, 24)
+                    }
+                    .coordinateSpace(name: "bookshelf_scroll")
+                    .onChange(of: scrollToTopTrigger) { _, _ in
+                        withAnimation(reduceMotion ? .none : .snappy(duration: 0.3)) {
+                            proxy.scrollTo("bookshelf_top", anchor: .top)
                         }
                     }
-                    .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
-                    .padding(.bottom, 24)
-                }
-                .refreshable {
-                    await scanner.scanAllConfiguredSources(context: modelContext)
                 }
             }
         }
@@ -229,6 +249,11 @@ struct BookshelfView: View {
         .confirmationDialog("导入漫画", isPresented: $showImportDialog, titleVisibility: .visible) {
             Button("从「文件」App 导入 (CBZ / CBR / ZIP / PDF)") {
                 showFileImporter = true
+            }
+            Button("立即同步远程书库") {
+                Task {
+                    await scanner.scanAllConfiguredSources(context: modelContext)
+                }
             }
             Button("前往远程书库 / Wi-Fi 传书") {
                 onSwitchToRemoteLibrary()
@@ -372,6 +397,11 @@ struct BookshelfView: View {
             ForEach(visibleSeries) { series in
                 NavigationLink {
                     ComicDetailView(series: series, onOpenVolume: onOpenVolume)
+                        .applyCoverZoomNavigationTransition(
+                            sourceID: series.id,
+                            namespace: coverZoomNamespace,
+                            enabled: !reduceMotion
+                        )
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         ComicCoverView(
@@ -380,6 +410,11 @@ struct BookshelfView: View {
                             cornerRadius: ThemeTokens.coverRadius,
                             formatBadge: series.sourceType == .local ? series.primaryFormat : series.sourceType.badgeText,
                             progress: series.overallProgressRatio
+                        )
+                        .applyCoverZoomTransitionSource(
+                            id: series.id,
+                            namespace: coverZoomNamespace,
+                            enabled: !reduceMotion
                         )
 
                         Text(series.title)
@@ -411,6 +446,11 @@ struct BookshelfView: View {
             ForEach(visibleSeries) { series in
                 NavigationLink {
                     ComicDetailView(series: series, onOpenVolume: onOpenVolume)
+                        .applyCoverZoomNavigationTransition(
+                            sourceID: series.id,
+                            namespace: coverZoomNamespace,
+                            enabled: !reduceMotion
+                        )
                 } label: {
                     HStack(spacing: 12) {
                         ComicCoverView(
@@ -419,6 +459,11 @@ struct BookshelfView: View {
                             cornerRadius: ThemeTokens.listThumbRadius
                         )
                         .frame(width: 52)
+                        .applyCoverZoomTransitionSource(
+                            id: series.id,
+                            namespace: coverZoomNamespace,
+                            enabled: !reduceMotion
+                        )
 
                         VStack(alignment: .leading, spacing: 5) {
                             Text(series.title)
@@ -479,32 +524,90 @@ struct BookshelfView: View {
 
     @ViewBuilder
     private func seriesContextMenu(_ series: ComicSeries) -> some View {
+        let allRead = !series.volumes.isEmpty && series.volumes.allSatisfy(\.isRead)
+        let hasRemoteCache = series.volumes.contains { $0.remotePath != nil && $0.localCachePath != nil }
+
         if let active = series.activeVolume {
             Button {
                 onOpenVolume(active)
             } label: {
-                Label("继续阅读", systemImage: "play.fill")
+                Label("直接继续阅读", systemImage: "play.fill")
             }
         }
 
         Button {
+            let markRead = !allRead
             for vol in series.volumes {
-                vol.isRead = true
-                vol.currentPage = vol.totalPages
+                vol.isRead = markRead
+                vol.currentPage = markRead ? vol.totalPages : 1
             }
             try? modelContext.save()
         } label: {
-            Label("标记全部已读", systemImage: "checkmark.circle")
+            Label(allRead ? "标记为未读" : "标记为已读", systemImage: allRead ? "circle" : "checkmark.circle")
+        }
+
+        if !manualCollectionGroups.isEmpty {
+            Menu {
+                ForEach(manualCollectionGroups, id: \.name) { group in
+                    Button {
+                        series.collectionName = group.name
+                        try? modelContext.save()
+                    } label: {
+                        if series.collectionName == group.name {
+                            Label(group.name, systemImage: "checkmark")
+                        } else {
+                            Text(group.name)
+                        }
+                    }
+                }
+                if series.collectionName != nil {
+                    Divider()
+                    Button(role: .destructive) {
+                        series.collectionName = nil
+                        try? modelContext.save()
+                    } label: {
+                        Label("移出当前合集", systemImage: "folder.badge.minus")
+                    }
+                }
+            } label: {
+                Label("加入合集", systemImage: "folder.badge.plus")
+            }
         }
 
         Button {
-            series.isPrivateVault.toggle()
-            try? modelContext.save()
+            if !series.isPrivateVault && readerSettings.faceIDVaultEnabled {
+                Task {
+                    let result = await BiometricAuthService.shared.authenticatePrivateVault()
+                    if result == .authenticated || result == .unavailable {
+                        await MainActor.run {
+                            series.isPrivateVault = true
+                            try? modelContext.save()
+                        }
+                    }
+                }
+            } else {
+                series.isPrivateVault.toggle()
+                try? modelContext.save()
+            }
         } label: {
             Label(
                 series.isPrivateVault ? "移出私密书架" : "移入私密书架",
                 systemImage: series.isPrivateVault ? "lock.open" : "lock.fill"
             )
+        }
+
+        if hasRemoteCache {
+            Button {
+                for vol in series.volumes where vol.remotePath != nil {
+                    if let path = vol.localCachePath, !path.hasPrefix("bundle://") {
+                        try? FileManager.default.removeItem(atPath: path)
+                    }
+                    vol.localCachePath = nil
+                }
+                try? modelContext.save()
+            } label: {
+                Label("清理本地缓存", systemImage: "internaldrive")
+            }
         }
 
         Divider()
@@ -847,5 +950,35 @@ struct CreateSmartCollectionSheet: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - iOS 18+ 原生封面缩放转场（iOS 17.x 与减弱动态效果自动降级，SPEC v1.3 §3.2 & §6）
+
+private extension View {
+    @ViewBuilder
+    func applyCoverZoomTransitionSource(id: UUID, namespace: Namespace.ID, enabled: Bool) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *), enabled {
+            self.matchedTransitionSource(id: id, in: namespace)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    func applyCoverZoomNavigationTransition(sourceID: UUID, namespace: Namespace.ID, enabled: Bool) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *), enabled {
+            self.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }

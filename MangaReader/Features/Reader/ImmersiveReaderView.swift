@@ -44,9 +44,11 @@ struct ImmersiveReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(ReaderSettings.self) private var settings
 
     @Bindable var volume: ComicVolume
+    var onSwitchVolume: ((ComicVolume) -> Void)? = nil
 
     @State private var overlayState: ReaderOverlayState = .hidden
     @State private var isLiveTextEnabled = false
@@ -54,6 +56,18 @@ struct ImmersiveReaderView: View {
     @State private var isComparingOriginal = false
     @State private var currentZoomScale: CGFloat = 1.0
     @State private var showBookmarksSheet = false
+    @State private var loupePoint: CGPoint?
+    @State private var canvasSize: CGSize = .zero
+    @State private var undoJumpOriginPage: Int?
+    @State private var undoJumpTask: Task<Void, Never>?
+    @State private var crossVolumePullState: CrossVolumePullState = .idle
+    @State private var crossVolumePullEdge: HorizontalEdge = .leading
+    @State private var crossVolumeDragOffset: CGFloat = 0
+    @State private var topBarDragOffset: CGFloat = 0
+    @State private var isAutoScrollPaused = false
+    @State private var zoomSnapHapticToken = 0
+    @State private var crossVolumeHapticToken = 0
+    @State private var aiCompareHapticToken = 0
 
     @State private var decodedPages: [Int: CGImage] = [:]
     @State private var enhancedPages: [Int: CGImage] = [:]
@@ -128,6 +142,46 @@ struct ImmersiveReaderView: View {
         settings.layoutMode == .singlePage && settings.pageTransitionStyle == .pageCurl
     }
 
+    private var activeLongPressMode: ReaderLongPressMode {
+        ReaderGestureArbitrator.resolveLongPressMode(
+            isTouchLocked: isTouchLocked,
+            isLiveTextEnabled: isLiveTextEnabled,
+            isAIDrawerExpanded: overlayState == .drawer(.aiSuperRes),
+            isAISuperResEnabled: settings.aiSuperResEnabled,
+            isOverlayHidden: overlayState == .hidden
+        )
+    }
+
+    private func adjacentVolume(for direction: CrossVolumeDirection) -> ComicVolume? {
+        guard let volumes = volume.series?.sortedVolumes,
+              let idx = volumes.firstIndex(where: { $0.id == volume.id }) else {
+            return nil
+        }
+        switch direction {
+        case .nextVolume:
+            return (idx + 1 < volumes.count) ? volumes[idx + 1] : nil
+        case .previousVolume:
+            return (idx - 1 >= 0) ? volumes[idx - 1] : nil
+        }
+    }
+
+    private var activeCrossVolumeTitle: String? {
+        switch crossVolumePullState {
+        case .pulling(_, let dir), .readyToSwitch(let dir):
+            return adjacentVolume(for: dir)?.title
+        default:
+            return nil
+        }
+    }
+
+    private var isCurrentPageLoading: Bool {
+        #if canImport(UIKit)
+        return resolvedCGImage(for: volume.currentPage) == nil
+        #else
+        return false
+        #endif
+    }
+
     var body: some View {
         ZStack {
             ThemeTokens.readerCanvasColor(for: settings.canvasTheme)
@@ -136,20 +190,66 @@ struct ImmersiveReaderView: View {
             // 全屏 Aspect Fit 漫画画布（实时监听视口纵横比供竖屏拆页判断）
             GeometryReader { geo in
                 readerCanvas
+                    .offset(x: reduceMotion ? 0 : crossVolumeDragOffset * 0.25)
                     .onAppear {
+                        canvasSize = geo.size
                         isViewportPortrait = geo.size.height >= geo.size.width
                     }
                     .onChange(of: geo.size) { _, newSize in
+                        canvasSize = newSize
                         isViewportPortrait = newSize.height >= newSize.width
                     }
             }
             .ignoresSafeArea()
             .simultaneousGesture(isPageCurlActive ? nil : swipePagingGesture)
             .onLongPressGesture(minimumDuration: 0.25, pressing: { pressing in
-                if settings.aiSuperResEnabled {
+                // 严格三路长按隔离：仅 AI 抽屉展开且开启超分时触发原图对比 (SPEC v1.3 §2.1.3)
+                if activeLongPressMode == .aiOriginalCompare {
+                    if pressing && !isComparingOriginal {
+                        aiCompareHapticToken += 1
+                    }
                     isComparingOriginal = pressing
+                } else if !pressing && isComparingOriginal {
+                    isComparingOriginal = false
                 }
             }, perform: {})
+
+            // 顶部 2pt #0A84FF 零阻塞流式加载细进度条 (SPEC v1.3 §4.1)
+            if isCurrentPageLoading {
+                VStack {
+                    GeometryReader { geo in
+                        Rectangle()
+                            .fill(ThemeTokens.readerAccentBlue)
+                            .frame(width: geo.size.width * 0.65, height: 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(height: 2)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+            }
+
+            // 长按 0.35s 临时局部放大镜 (Loupe, SPEC v1.3 §2.1.3)
+            #if canImport(UIKit)
+            if let point = loupePoint,
+               activeLongPressMode == .loupe,
+               let uiImg = resolvedUIImage(for: currentDisplayPage) {
+                ReaderLoupeOverlayView(
+                    image: uiImg,
+                    touchPoint: point,
+                    canvasSize: canvasSize
+                )
+            }
+            #endif
+
+            // 跨卷阻尼拉动边缘指示面板 (SPEC v1.3 §2.3)
+            if crossVolumePullState != .idle {
+                CrossVolumePullIndicator(
+                    state: crossVolumePullState,
+                    targetVolumeTitle: activeCrossVolumeTitle,
+                    edge: crossVolumePullEdge
+                )
+            }
 
             // 左上角动态 AI 角标 + 右下角长按对比浮标 (SPEC §5.2)
             if let badgeText = settings.aiOverlayBadgeText {
@@ -191,37 +291,96 @@ struct ImmersiveReaderView: View {
                 }
             }
 
-            // 纯净阅读态右下角极简页码角标
-            if overlayState == .hidden && !settings.aiSuperResEnabled {
+            // 纯净阅读态右下角：防误跳撤销胶囊 + 自动滚动极简胶囊 / 极简页码角标 (SPEC v1.3 §2.2 & §2.4)
+            if overlayState == .hidden {
                 VStack {
                     Spacer()
-                    HStack {
+                    HStack(spacing: 8) {
                         Spacer()
-                        Text("\(volume.currentPage) / \(volume.totalPages)")
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.65))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(.black.opacity(0.45), in: Capsule())
-                            .padding(.trailing, 14)
-                            .padding(.bottom, 18)
+
+                        if let originPage = undoJumpOriginPage {
+                            Button {
+                                undoJumpTask?.cancel()
+                                undoJumpOriginPage = nil
+                                volume.currentPage = originPage
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.uturn.backward")
+                                        .font(.system(size: 10, weight: .bold))
+                                    Text("返回 P.\(originPage)")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .monospacedDigit()
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(ThemeTokens.readerAccentBlue.opacity(0.92), in: Capsule())
+                            }
+                            .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                        }
+
+                        if settings.autoScrollActive {
+                            HStack(spacing: 8) {
+                                Button {
+                                    isAutoScrollPaused.toggle()
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: isAutoScrollPaused ? "play.fill" : "pause.fill")
+                                            .font(.system(size: 10, weight: .bold))
+                                        Text(String(format: "%.1f×", settings.autoScrollSpeed))
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .monospacedDigit()
+                                    }
+                                    .foregroundStyle(.white)
+                                }
+
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        overlayState = .drawer(.autoScroll)
+                                    }
+                                } label: {
+                                    Image(systemName: "slider.horizontal.3")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.85))
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(.black.opacity(0.7), in: Capsule())
+                            .opacity(0.35)
+                        } else if !settings.aiSuperResEnabled {
+                            Text("\(volume.currentPage) / \(volume.totalPages)")
+                                .font(.system(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.65))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(.black.opacity(0.45), in: Capsule())
+                                .allowsHitTesting(false)
+                        }
                     }
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 18)
                 }
-                .allowsHitTesting(false)
+                .animation(.easeOut(duration: 0.18), value: undoJumpOriginPage)
             }
 
             // 互斥浮层 UI（严禁叠罗汉）
             if overlayState != .hidden {
                 VStack(spacing: 0) {
                     topHUD
+                        .offset(y: reduceMotion ? 0 : max(0, topBarDragOffset * 0.45))
                     Spacer()
 
                     if overlayState == .hudOnly {
                         RTLProgressSlider(
                             currentPage: $volume.currentPage,
                             totalPages: volume.totalPages,
-                            isRTL: isRTL
+                            isRTL: isRTL,
+                            bookmarkedPages: Set(volume.bookmarkedPages),
+                            onScrubEnded: { origin, final in
+                                scheduleUndoJumpPill(originPage: origin, finalPage: final)
+                            }
                         )
                         .padding(.horizontal, 18)
                         .padding(.vertical, 12)
@@ -232,10 +391,10 @@ struct ImmersiveReaderView: View {
                         )
                         .padding(.horizontal, 14)
                         .padding(.bottom, 10)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     } else if case .drawer(let tab) = overlayState {
                         drawerContainer(for: tab)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }
 
                     bottomDock
@@ -243,6 +402,9 @@ struct ImmersiveReaderView: View {
                 .transition(.opacity)
             }
         }
+        .sensoryFeedback(.selection, trigger: zoomSnapHapticToken)
+        .sensoryFeedback(.impact(weight: .light), trigger: crossVolumeHapticToken)
+        .sensoryFeedback(.impact(weight: .light), trigger: aiCompareHapticToken)
         .statusBarHidden(overlayState == .hidden)
         .persistentSystemOverlays(overlayState == .hidden ? .hidden : .automatic)
         .sheet(isPresented: $showBookmarksSheet) {
@@ -279,6 +441,7 @@ struct ImmersiveReaderView: View {
             sleepTimerTask?.cancel()
             kavitaProgressSyncTask?.cancel()
             aiEnhanceTask?.cancel()
+            undoJumpTask?.cancel()
             syncKavitaProgressImmediately(page: volume.currentPage)
             recordReadingSessionIfAllowed()
             syncThirdPartyTrackingOnExit()
@@ -290,6 +453,13 @@ struct ImmersiveReaderView: View {
             if oldPage != newPage {
                 sessionPagesTurned += 1
                 temporarilyViewingFullSpread = false
+                if let undoTarget = undoJumpOriginPage, newPage != undoTarget {
+                    // 非撤销触发的常规翻页自动淡出返回胶囊
+                    if overlayState == .hidden {
+                        undoJumpTask?.cancel()
+                        undoJumpOriginPage = nil
+                    }
+                }
                 if currentDisplayPage.physicalPage != newPage {
                     syncDisplayIndexToPhysicalPage(newPage)
                 }
@@ -326,8 +496,14 @@ struct ImmersiveReaderView: View {
         }
         .onChange(of: settings.autoScrollActive) { _, active in
             if active {
+                isAutoScrollPaused = false
+                // SPEC v1.3 §2.4：开启自动滚动后立即隐去全部 HUD，进入极简态
+                withAnimation(.easeOut(duration: 0.2)) {
+                    overlayState = .hidden
+                }
                 restartAutoScrollTimer()
             } else {
+                isAutoScrollPaused = false
                 autoScrollTask?.cancel()
             }
         }
@@ -339,14 +515,97 @@ struct ImmersiveReaderView: View {
         }
     }
 
-    // MARK: - 滑动手势与热区翻页
+    // MARK: - 滑动手势、跨卷阻尼与热区翻页
+
+    private var isOnLastDisplayPage: Bool {
+        if settings.layoutMode == .singlePage {
+            return currentDisplayIndex >= max(0, displayPages.count - 1)
+        }
+        return volume.currentPage >= volume.totalPages
+    }
+
+    private var isOnFirstDisplayPage: Bool {
+        if settings.layoutMode == .singlePage {
+            return currentDisplayIndex <= 0
+        }
+        return volume.currentPage <= 1
+    }
 
     private var swipePagingGesture: some Gesture {
-        DragGesture(minimumDistance: 36)
-            .onEnded { value in
+        DragGesture(minimumDistance: 28)
+            .onChanged { value in
                 guard !isTouchLocked,
                       settings.layoutMode != .webtoon,
-                      currentZoomScale <= 1.05 else {
+                      !ReaderGestureArbitrator.isZoomed(currentZoomScale) else {
+                    return
+                }
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > abs(dy) * 1.15 else { return }
+
+                // 判定当前拉动意图：RTL 向右拖看下一页，向左拖看上一页；LTR 相反
+                let wantsNext = isRTL ? (dx > 0) : (dx < 0)
+                let wantsPrev = !wantsNext
+
+                if wantsNext && isOnLastDisplayPage {
+                    let pullDist = abs(dx)
+                    let target = adjacentVolume(for: .nextVolume)
+                    let newState = ReaderGestureArbitrator.evaluateCrossVolumePull(
+                        pullDistance: pullDist,
+                        direction: .nextVolume,
+                        hasTargetVolume: target != nil
+                    )
+                    if case .readyToSwitch = newState, case .readyToSwitch = crossVolumePullState {
+                        // 已经震动过
+                    } else if case .readyToSwitch = newState {
+                        crossVolumeHapticToken += 1
+                    }
+                    crossVolumePullEdge = isRTL ? .leading : .trailing
+                    crossVolumePullState = newState
+                    crossVolumeDragOffset = dx
+                } else if wantsPrev && isOnFirstDisplayPage {
+                    let pullDist = abs(dx)
+                    let target = adjacentVolume(for: .previousVolume)
+                    let newState = ReaderGestureArbitrator.evaluateCrossVolumePull(
+                        pullDistance: pullDist,
+                        direction: .previousVolume,
+                        hasTargetVolume: target != nil
+                    )
+                    if case .readyToSwitch = newState, case .readyToSwitch = crossVolumePullState {
+                        // 已经震动过
+                    } else if case .readyToSwitch = newState {
+                        crossVolumeHapticToken += 1
+                    }
+                    crossVolumePullEdge = isRTL ? .trailing : .leading
+                    crossVolumePullState = newState
+                    crossVolumeDragOffset = dx
+                } else if crossVolumePullState != .idle {
+                    crossVolumePullState = .idle
+                    crossVolumeDragOffset = 0
+                }
+            }
+            .onEnded { value in
+                let activePull = crossVolumePullState
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25)) {
+                    crossVolumePullState = .idle
+                    crossVolumeDragOffset = 0
+                }
+
+                if case .readyToSwitch(let direction) = activePull,
+                   let targetVolume = adjacentVolume(for: direction) {
+                    if direction == .nextVolume {
+                        targetVolume.currentPage = 1
+                    }
+                    onSwitchVolume?(targetVolume)
+                    return
+                }
+                if case .atBoundary = activePull {
+                    return
+                }
+
+                guard !isTouchLocked,
+                      settings.layoutMode != .webtoon,
+                      !ReaderGestureArbitrator.isZoomed(currentZoomScale) else {
                     return
                 }
                 let dx = value.translation.width
@@ -362,6 +621,24 @@ struct ImmersiveReaderView: View {
             }
     }
 
+    private func scheduleUndoJumpPill(originPage: Int, finalPage: Int) {
+        undoJumpTask?.cancel()
+        guard ReaderScrubberEngine.shouldOfferUndo(originPage: originPage, finalPage: finalPage) else {
+            undoJumpOriginPage = nil
+            return
+        }
+        undoJumpOriginPage = originPage
+        undoJumpTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    undoJumpOriginPage = nil
+                }
+            }
+        }
+    }
+
     private func handleSingleTap(normalizedPoint: CGPoint) {
         guard !isTouchLocked else { return }
         // 若 HUD 或抽屉正在显示，轻点任何非 HUD 区域直接收起回到纯净阅读态
@@ -369,6 +646,11 @@ struct ImmersiveReaderView: View {
             withAnimation(.easeInOut(duration: 0.2)) {
                 overlayState = .hidden
             }
+            return
+        }
+        // SPEC v1.3 §2.4：自动滚动极简态下单次轻点仅暂停/恢复，不弹出完整 HUD
+        if settings.autoScrollActive {
+            isAutoScrollPaused.toggle()
             return
         }
         let action = TapZoneResolver.resolve(
@@ -549,11 +831,25 @@ struct ImmersiveReaderView: View {
                 image: uiImg,
                 isLiveTextEnabled: isLiveTextEnabled,
                 isTouchLocked: isTouchLocked,
+                isLoupeAllowed: activeLongPressMode == .loupe,
                 onSingleTapNormalized: { point in
                     handleSingleTap(normalizedPoint: point)
                 },
                 onZoomChanged: { scale in
                     currentZoomScale = scale
+                },
+                onZoomSnapToOne: {
+                    zoomSnapHapticToken += 1
+                },
+                onEdgeOverdragPageTurn: { deltaX in
+                    if deltaX > 0 {
+                        isRTL ? goToNextPage() : goToPreviousPage()
+                    } else {
+                        isRTL ? goToPreviousPage() : goToNextPage()
+                    }
+                },
+                onLoupeChanged: { point in
+                    loupePoint = point
                 }
             )
         } else {
@@ -628,16 +924,30 @@ struct ImmersiveReaderView: View {
     #endif
 
     private func fallbackPagePlaceholder(pageNumber: Int) -> some View {
-        VStack(spacing: 10) {
-            ProgressView().tint(ThemeTokens.readerTextSecondary)
-            Text(volume.title)
-                .font(.headline)
-                .foregroundStyle(ThemeTokens.readerTextPrimary)
-            Text("第 \(pageNumber) / \(volume.totalPages) 页")
-                .font(.subheadline)
-                .monospacedDigit()
-                .foregroundStyle(ThemeTokens.readerTextSecondary)
+        ZStack {
+            // SPEC v1.3 §4.1：纯黑画布 + 封面模糊缩略图骨架（零阻塞直入）
+            if let coverPath = volume.series?.coverCachePath, !coverPath.isEmpty {
+                ComicCoverView(coverPath: coverPath, title: volume.title, cornerRadius: 0)
+                    .scaledToFit()
+                    .blur(radius: 18)
+                    .opacity(0.28)
+                    .allowsHitTesting(false)
+            }
+
+            VStack(spacing: 8) {
+                Text(volume.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ThemeTokens.readerTextPrimary.opacity(0.85))
+                Text("第 \(pageNumber) / \(volume.totalPages) 页")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(ThemeTokens.readerTextSecondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.black.opacity(0.45), in: Capsule())
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - AI 动态浮标
@@ -676,7 +986,7 @@ struct ImmersiveReaderView: View {
             }
             Spacer()
 
-            if overlayState == .hidden {
+            if overlayState == .drawer(.aiSuperRes) {
                 HStack {
                     Spacer()
                     Text("长按画面对比原图")
@@ -769,6 +1079,24 @@ struct ImmersiveReaderView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(.white.opacity(0.08)).frame(height: 0.5)
         }
+        .gesture(
+            // SPEC v1.3 §2.1.4：允许在顶部栏向下拉动收起阅读器
+            DragGesture(minimumDistance: 12)
+                .onChanged { value in
+                    if value.translation.height > 0 {
+                        topBarDragOffset = value.translation.height
+                    }
+                }
+                .onEnded { value in
+                    if value.translation.height > ReaderGestureArbitrator.topBarDismissPullThreshold {
+                        dismiss()
+                    } else {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            topBarDragOffset = 0
+                        }
+                    }
+                }
+        )
     }
 
     private func hudCircleButton(symbol: String, isActive: Bool, action: @escaping () -> Void) -> some View {
@@ -1569,6 +1897,7 @@ struct ImmersiveReaderView: View {
                 try? await Task.sleep(for: .seconds(intervalSeconds))
                 guard !Task.isCancelled else { break }
                 await MainActor.run {
+                    guard !isAutoScrollPaused else { return }
                     if volume.currentPage < volume.totalPages {
                         goToNextPage()
                     } else {

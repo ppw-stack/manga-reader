@@ -7,9 +7,11 @@ import UIKit
 /// 02 远程书库（自托管局域网 / 云盘直连 / 快捷传书 + 真实测速与添加源表单）
 struct RemoteLibraryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \RemoteSource.name) private var sources: [RemoteSource]
 
     let onOpenVolume: (ComicVolume) -> Void
+    var popToRootTrigger: Int = 0
 
     @State private var wifiTransferEnabled = false
     @State private var wifiServer = WiFiTransferServer()
@@ -27,9 +29,12 @@ struct RemoteLibraryView: View {
     private var onlineCount: Int { sources.filter { $0.isOnline }.count }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 8) {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Color.clear.frame(height: 0).id("remote_top")
+
+                    HStack(spacing: 8) {
                     PillBadge(
                         text: "\(onlineCount) 个在线",
                         foreground: ThemeTokens.accentPrimary,
@@ -83,8 +88,15 @@ struct RemoteLibraryView: View {
             }
             .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
             .padding(.bottom, 28)
+            }
+            .onChange(of: popToRootTrigger) { _, _ in
+                withAnimation(reduceMotion ? .none : .snappy(duration: 0.3)) {
+                    proxy.scrollTo("remote_top", anchor: .top)
+                }
+            }
         }
         .background(ThemeTokens.canvasBase.ignoresSafeArea())
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: copiedAddress)
         .navigationTitle("远程书库")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -761,6 +773,7 @@ struct AddRemoteSourceSheet: View {
 /// 03 远程目录树浏览器（真实接入 WebDAV PROPFIND / OPDS Atom / HTTP Range 流式直读 / 真实下载队列，Sprint 2）
 struct RemoteDirectoryBrowserView: View {
     @Environment(\.modelContext) private var modelContext
+    @Query private var allVolumes: [ComicVolume]
     let source: RemoteSource
     let onOpenVolume: (ComicVolume) -> Void
 
@@ -775,11 +788,21 @@ struct RemoteDirectoryBrowserView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var cachedOnlyFilter = false
+    @State private var isOfflineDegraded = false
     @State private var downloadManager = DownloadManager.shared
     @State private var smbDownloadProgress: [String: Double] = [:]
+    @State private var activeDownloadTasks: [String: Task<Void, Never>] = [:]
+    @State private var downloadQueuedHapticToken = 0
     @State private var scanner = RemoteLibraryScanner.shared
     @State private var scanBannerMessage: String?
     @State private var folderPendingUnbind: String?
+
+    /// 本远程源在本地已离线缓存的卷（供断网优雅降级直接阅读，SPEC v1.3 §4.3）
+    private var offlineCachedVolumes: [ComicVolume] {
+        allVolumes.filter { vol in
+            vol.remoteSourceID == source.id && vol.resolvedLocalCacheURL != nil
+        }
+    }
 
     private var authHeader: String? {
         guard let user = source.username, !user.isEmpty,
@@ -898,6 +921,29 @@ struct RemoteDirectoryBrowserView: View {
 
             Divider()
 
+            if isOfflineDegraded {
+                HStack(spacing: 8) {
+                    Image(systemName: "wifi.slash")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(ThemeTokens.statusWarning)
+                    Text("远程源当前离线 · 已自动切换至「仅显示已离线缓存」")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("重试") {
+                        isOfflineDegraded = false
+                        cachedOnlyFilter = false
+                        loadCurrentDirectory()
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(ThemeTokens.accentPrimary)
+                }
+                .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
+                .padding(.vertical, 8)
+                .background(ThemeTokens.statusWarning.opacity(0.12))
+            }
+
             if isLoading && items.isEmpty {
                 VStack(spacing: 12) {
                     ProgressView()
@@ -906,6 +952,70 @@ struct RemoteDirectoryBrowserView: View {
                         .foregroundStyle(ThemeTokens.textSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if isOfflineDegraded && items.isEmpty {
+                if offlineCachedVolumes.isEmpty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "wifi.slash")
+                            .font(.system(size: 36))
+                            .foregroundStyle(ThemeTokens.statusWarning)
+                        Text("远程源离线 · 暂无已离线缓存卷")
+                            .font(.headline)
+                            .foregroundStyle(ThemeTokens.textPrimary)
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.footnote)
+                                .foregroundStyle(ThemeTokens.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                        }
+                        Button("重试连接") {
+                            isOfflineDegraded = false
+                            cachedOnlyFilter = false
+                            loadCurrentDirectory()
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 9)
+                        .background(ThemeTokens.accentPrimary, in: Capsule())
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(offlineCachedVolumes) { vol in
+                                Button {
+                                    onOpenVolume(vol)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "arrow.down.circle.fill")
+                                            .font(.system(size: 20))
+                                            .foregroundStyle(ThemeTokens.statusSuccess)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(vol.series?.title ?? vol.title)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(ThemeTokens.textPrimary)
+                                                .lineLimit(1)
+                                            Text("\(vol.title) · 已离线缓存 · \(vol.progressPercent)%")
+                                                .font(.system(size: 12))
+                                                .monospacedDigit()
+                                                .foregroundStyle(ThemeTokens.textSecondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(ThemeTokens.textMuted)
+                                    }
+                                    .padding(12)
+                                    .lightSurfaceCard()
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(ThemeTokens.screenHorizontalPadding)
+                    }
+                }
             } else if let errorMessage, items.isEmpty {
                 VStack(spacing: 14) {
                     Image(systemName: "wifi.exclamationmark")
@@ -977,10 +1087,17 @@ struct RemoteDirectoryBrowserView: View {
                     : raw
                 if let rootURL = URL(string: normalized) {
                     levels = [BreadcrumbLevel(title: "根目录", url: rootURL)]
-                    loadCurrentDirectory()
+                    if !source.isOnline {
+                        // SPEC v1.3 §4.3：离线远程源点击仍可进入并自动切换至「仅显示已离线缓存」
+                        cachedOnlyFilter = true
+                        isOfflineDegraded = true
+                    } else {
+                        loadCurrentDirectory()
+                    }
                 }
             }
         }
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: downloadQueuedHapticToken)
         .alert("取消绑定书库目录", isPresented: Binding(
             get: { folderPendingUnbind != nil },
             set: { if !$0 { folderPendingUnbind = nil } }
@@ -1073,21 +1190,30 @@ struct RemoteDirectoryBrowserView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(ThemeTokens.textMuted)
+                    } else if let progress {
+                        // SPEC v1.3 §4.2：行内圆形进度环（点击取消下载）
+                        Button {
+                            cancelDownload(key: resolvedURL?.absoluteString ?? item.href, url: resolvedURL)
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .stroke(ThemeTokens.borderSubtle, lineWidth: 2.5)
+                                Circle()
+                                    .trim(from: 0, to: min(max(progress, 0.05), 1))
+                                    .stroke(ThemeTokens.accentPrimary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                Image(systemName: "stop.fill")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(ThemeTokens.accentPrimary)
+                            }
+                            .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("取消下载")
                     } else {
                         VolumeCacheStatusIcon(
                             state: cachedURL != nil ? .cachedLocally : (item.isStreamable ? .streamingCloud : .downloadRequired)
                         )
-                    }
-                }
-
-                if let progress {
-                    HStack(spacing: 8) {
-                        ProgressView(value: progress)
-                            .tint(ThemeTokens.accentPrimary)
-                        Text("\(Int((progress * 100).rounded()))%")
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(ThemeTokens.textSecondary)
                     }
                 }
             }
@@ -1177,13 +1303,23 @@ struct RemoteDirectoryBrowserView: View {
         }
     }
 
+    private func cancelDownload(key: String, url: URL?) {
+        activeDownloadTasks[key]?.cancel()
+        activeDownloadTasks.removeValue(forKey: key)
+        smbDownloadProgress.removeValue(forKey: key)
+        if let url {
+            downloadManager.cancel(url: url)
+        }
+    }
+
     private func downloadAndImport(url: URL, item: RemoteDirectoryItem, openAfterDownload: Bool) {
         let proto = source.protocolType
         let username = source.username
         let password = KeychainService.shared.loadSecret(forAccount: source.id.uuidString)
         let key = url.absoluteString
+        downloadQueuedHapticToken += 1
 
-        Task {
+        let task = Task {
             do {
                 let localURL: URL
                 if proto == .kavita,
@@ -1230,13 +1366,15 @@ struct RemoteDirectoryBrowserView: View {
                         toTemporaryCache: false
                     )
                 }
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
+                    activeDownloadTasks.removeValue(forKey: key)
+                    let readyVolume: ComicVolume
                     if let series = try? ComicImporter.importLocalArchive(from: localURL, into: modelContext),
-                       openAfterDownload,
                        let vol = series.activeVolume {
-                        onOpenVolume(vol)
-                    } else if openAfterDownload {
-                        let vol = ComicVolume(
+                        readyVolume = vol
+                    } else {
+                        readyVolume = ComicVolume(
                             title: item.name,
                             volumeNumber: 1,
                             fileFormat: item.fileFormat,
@@ -1247,16 +1385,31 @@ struct RemoteDirectoryBrowserView: View {
                             totalPages: 1,
                             currentPage: 1
                         )
-                        onOpenVolume(vol)
                     }
+                    // SPEC v1.3 §4.2：下载完成后弹出 4s 可点击悬浮 Toast，不强行打断用户当前浏览
+                    GlobalToastCenter.shared.show(
+                        icon: "arrow.down.circle.fill",
+                        title: "《\(item.name)》已就绪",
+                        actionLabel: "点击阅读",
+                        duration: 4.0
+                    ) {
+                        onOpenVolume(readyVolume)
+                    }
+                }
+            } catch is CancellationError {
+                await MainActor.run {
+                    activeDownloadTasks.removeValue(forKey: key)
+                    smbDownloadProgress.removeValue(forKey: key)
                 }
             } catch {
                 await MainActor.run {
+                    activeDownloadTasks.removeValue(forKey: key)
                     smbDownloadProgress.removeValue(forKey: key)
                     errorMessage = error.localizedDescription
                 }
             }
         }
+        activeDownloadTasks[key] = task
     }
 
     private func bindAndScanCurrentFolder(_ url: URL) {
@@ -1350,6 +1503,11 @@ struct RemoteDirectoryBrowserView: View {
                     items = []
                     errorMessage = error.localizedDescription
                     isLoading = false
+                    // SPEC v1.3 §4.3：网络不可达时优雅降级至「仅显示已离线缓存」
+                    if !offlineCachedVolumes.isEmpty {
+                        isOfflineDegraded = true
+                        cachedOnlyFilter = true
+                    }
                 }
             }
         }

@@ -33,48 +33,100 @@ struct ComicDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                heroHeader
-                trackingBadgesRow
-                    .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
-                primaryActionBar
-                    .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
-                if let downloadStatusBanner {
-                    HStack(spacing: 8) {
-                        if batchDownloadTask != nil || !volumeDownloadProgress.isEmpty {
-                            ProgressView().scaleEffect(0.8)
-                        } else {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(ThemeTokens.statusSuccess)
+        List {
+            heroHeader
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+
+            trackingBadgesRow
+                .listRowInsets(EdgeInsets(top: 12, leading: ThemeTokens.screenHorizontalPadding, bottom: 0, trailing: ThemeTokens.screenHorizontalPadding))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+
+            primaryActionBar
+                .listRowInsets(EdgeInsets(top: 14, leading: ThemeTokens.screenHorizontalPadding, bottom: 0, trailing: ThemeTokens.screenHorizontalPadding))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+
+            if let downloadStatusBanner {
+                HStack(spacing: 8) {
+                    if batchDownloadTask != nil || !volumeDownloadProgress.isEmpty {
+                        ProgressView().scaleEffect(0.8)
+                    } else {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(ThemeTokens.statusSuccess)
+                    }
+                    Text(downloadStatusBanner)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                    Spacer()
+                    if batchDownloadTask != nil {
+                        Button("取消") {
+                            batchDownloadTask?.cancel()
+                            batchDownloadTask = nil
+                            volumeDownloadProgress.removeAll()
+                            self.downloadStatusBanner = "已取消离线缓存"
                         }
-                        Text(downloadStatusBanner)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(ThemeTokens.textPrimary)
-                        Spacer()
-                        if batchDownloadTask != nil {
-                            Button("取消") {
-                                batchDownloadTask?.cancel()
-                                batchDownloadTask = nil
-                                volumeDownloadProgress.removeAll()
-                                self.downloadStatusBanner = "已取消离线缓存"
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.red)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .lightSurfaceCard(cornerRadius: 12)
+                .listRowInsets(EdgeInsets(top: 12, leading: ThemeTokens.screenHorizontalPadding, bottom: 0, trailing: ThemeTokens.screenHorizontalPadding))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
+
+            summaryCard
+                .listRowInsets(EdgeInsets(top: 14, leading: ThemeTokens.screenHorizontalPadding, bottom: 0, trailing: ThemeTokens.screenHorizontalPadding))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+
+            volumesHeaderRow
+                .listRowInsets(EdgeInsets(top: 18, leading: ThemeTokens.screenHorizontalPadding, bottom: 8, trailing: ThemeTokens.screenHorizontalPadding))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+
+            ForEach(displayedVolumes) { volume in
+                volumeRow(volume)
+                    .lightSurfaceCard(cornerRadius: 12)
+                    .listRowInsets(EdgeInsets(top: 4, leading: ThemeTokens.screenHorizontalPadding, bottom: 4, trailing: ThemeTokens.screenHorizontalPadding))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button {
+                            volume.isRead.toggle()
+                            if volume.isRead {
+                                volume.currentPage = volume.totalPages
+                            } else {
+                                volume.currentPage = 1
                             }
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.red)
+                            try? modelContext.save()
+                        } label: {
+                            Label(volume.isRead ? "标为未读" : "标为已读", systemImage: volume.isRead ? "circle" : "checkmark.circle.fill")
+                        }
+                        .tint(ThemeTokens.accentPrimary)
+
+                        if volume.localCachePath != nil {
+                            Button {
+                                if let path = volume.localCachePath, !path.hasPrefix("bundle://") {
+                                    try? FileManager.default.removeItem(atPath: path)
+                                }
+                                volume.localCachePath = nil
+                                try? modelContext.save()
+                            } label: {
+                                Label("清理缓存", systemImage: "trash")
+                            }
+                            .tint(.orange)
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .lightSurfaceCard(cornerRadius: 12)
-                    .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
-                }
-                summaryCard
-                    .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
-                volumesSection
-                    .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
             }
-            .padding(.bottom, 32)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .background(ThemeTokens.canvasBase.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -337,43 +389,33 @@ struct ComicDetailView: View {
         .lightSurfaceCard()
     }
 
-    private var volumesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("卷 / 话列表 (\(series.volumes.count))")
-                    .font(.system(size: 16, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(ThemeTokens.textPrimary)
+    private var volumesHeaderRow: some View {
+        HStack {
+            Text("卷 / 话列表 (\(series.volumes.count))")
+                .font(.system(size: 16, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(ThemeTokens.textPrimary)
 
-                Spacer()
+            Spacer()
 
-                Button {
-                    withAnimation { sortAscending.toggle() }
-                } label: {
-                    Label(sortAscending ? "升序" : "降序", systemImage: "arrow.up.arrow.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(ThemeTokens.textSecondary)
-                }
-
-                Button(isBatchManaging ? "完成" : "批量管理") {
-                    withAnimation {
-                        isBatchManaging.toggle()
-                        if !isBatchManaging { selectedVolumeIDs.removeAll() }
-                    }
-                }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(ThemeTokens.accentPrimary)
+            Button {
+                withAnimation { sortAscending.toggle() }
+            } label: {
+                Label(sortAscending ? "升序" : "降序", systemImage: "arrow.up.arrow.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(ThemeTokens.textSecondary)
             }
+            .buttonStyle(.plain)
 
-            VStack(spacing: 0) {
-                ForEach(Array(displayedVolumes.enumerated()), id: \.element.id) { idx, volume in
-                    volumeRow(volume)
-                    if idx < displayedVolumes.count - 1 {
-                        Divider().padding(.leading, 68)
-                    }
+            Button(isBatchManaging ? "完成" : "批量管理") {
+                withAnimation {
+                    isBatchManaging.toggle()
+                    if !isBatchManaging { selectedVolumeIDs.removeAll() }
                 }
             }
-            .lightSurfaceCard()
+            .buttonStyle(.plain)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(ThemeTokens.accentPrimary)
         }
     }
 

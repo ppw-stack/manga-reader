@@ -5,12 +5,14 @@ import SwiftData
 struct SettingsView: View {
     @Environment(ReaderSettings.self) private var settings
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var breakdown = StorageManager.shared.calculateBreakdown()
     @State private var isCleaningCache = false
     @State private var cleanupBannerText: String?
     @State private var isBatchScraping = false
     @State private var scrapeStatusText: String?
+    @State private var cacheClearedHapticToken = 0
 
     var body: some View {
         @Bindable var bindableSettings = settings
@@ -173,6 +175,7 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(ThemeTokens.canvasBase.ignoresSafeArea())
         .navigationTitle("设置")
+        .sensoryFeedback(.success, trigger: cacheClearedHapticToken)
         .onAppear {
             breakdown = StorageManager.shared.calculateBreakdown()
         }
@@ -218,9 +221,11 @@ struct SettingsView: View {
                     .font(.system(size: 18, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(ThemeTokens.textPrimary)
+                    .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+                    .animation(reduceMotion ? .none : .snappy(duration: 0.45), value: breakdown.totalBytes)
             }
 
-            // 3 段式比例条：本地漫画蓝 / 临时解压缓存橙 / 封面缩略图灰
+            // 3 段式比例条：本地漫画蓝 / 临时解压缓存橙 / 封面缩略图灰 (SPEC v1.3 §5.2)
             GeometryReader { geo in
                 HStack(spacing: 2) {
                     if breakdown.totalBytes == 0 {
@@ -228,16 +233,17 @@ struct SettingsView: View {
                     } else {
                         Rectangle()
                             .fill(ThemeTokens.accentPrimary)
-                            .frame(width: max(4, geo.size.width * breakdown.localRatio))
+                            .frame(width: breakdown.localComicsBytes == 0 ? 0 : max(4, geo.size.width * breakdown.localRatio))
                         Rectangle()
                             .fill(ThemeTokens.statusWarning)
-                            .frame(width: max(4, geo.size.width * breakdown.tempCacheRatio))
+                            .frame(width: breakdown.tempCacheBytes == 0 ? 0 : max(4, geo.size.width * breakdown.tempCacheRatio))
                         Rectangle()
                             .fill(ThemeTokens.textMuted)
                             .frame(maxWidth: .infinity)
                     }
                 }
                 .clipShape(Capsule())
+                .animation(reduceMotion ? .none : .snappy(duration: 0.45), value: breakdown.tempCacheBytes)
             }
             .frame(height: 10)
 
@@ -305,9 +311,12 @@ struct SettingsView: View {
         isCleaningCache = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             let freed = (try? StorageManager.shared.clearTemporaryCache()) ?? 0
-            breakdown = StorageManager.shared.calculateBreakdown()
-            cleanupBannerText = "已释放临时缓存 \(StorageBreakdown.format(freed))"
-            isCleaningCache = false
+            withAnimation(reduceMotion ? .none : .snappy(duration: 0.45)) {
+                breakdown = StorageManager.shared.calculateBreakdown()
+                cleanupBannerText = "已释放临时缓存 \(StorageBreakdown.format(freed))"
+                isCleaningCache = false
+            }
+            cacheClearedHapticToken += 1
         }
     }
 }
