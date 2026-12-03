@@ -35,6 +35,11 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>NSFaceIDUsageDescription</key>
 	<string>用于保护您的隐私书架，仅在本地通过 Face ID 解锁，不上传任何生物特征数据。</string>
 	<key>NSLocalNetworkUsageDescription</key>
