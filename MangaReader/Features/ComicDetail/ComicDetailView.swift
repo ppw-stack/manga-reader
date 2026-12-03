@@ -368,7 +368,7 @@ struct ComicDetailView: View {
 
                     HStack(spacing: 6) {
                         let pageLabel = volume.totalPages > 1 ? "\(volume.totalPages) 页" : "解析页数中"
-                        Text("\(pageLabel) · \(volume.formattedFileSize) · \(volume.fileFormat)")
+                        Text("\(pageLabel) · \(volume.fileFormat)")
                             .font(.system(size: 12))
                             .monospacedDigit()
                             .foregroundStyle(ThemeTokens.textSecondary)
