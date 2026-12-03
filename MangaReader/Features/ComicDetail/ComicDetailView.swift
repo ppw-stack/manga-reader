@@ -99,7 +99,8 @@ struct ComicDetailView: View {
             }
         }
         .task {
-            if series.sourceType == .kavita && (series.summary.isEmpty || series.author == "Kavita" || series.tags.isEmpty) {
+            let hasInvalidOrder = series.volumes.contains { abs($0.volumeNumber) >= 99_999 }
+            if series.sourceType == .kavita && (series.summary.isEmpty || series.author == "Kavita" || series.tags.isEmpty || hasInvalidOrder) {
                 await refreshKavitaMetadata()
             }
         }
@@ -607,7 +608,39 @@ struct ComicDetailView: View {
             if let ongoing = meta.isOngoingStatus {
                 series.isOngoing = ongoing
             }
-            try? modelContext.save()
         }
+
+        // 同时修正旧版同步遗留的哨兵卷号（如 -100000）并按 Kavita 真实顺序重排
+        if let kavitaVolumes = try? await KavitaClient.shared.fetchVolumes(sourceID: sourceID, seriesId: seriesId) {
+            var orderByChapterID: [Int: (Double, String)] = [:]
+            var seq = 1.0
+            for kv in kavitaVolumes {
+                let chapters = kv.sortedChapters
+                for ch in chapters {
+                    let title: String
+                    if chapters.count == 1,
+                       let volName = kv.name,
+                       !volName.isEmpty,
+                       volName != "0",
+                       kv.validVolumeNumber != nil {
+                        title = volName
+                    } else {
+                        title = ch.displayTitle
+                    }
+                    let num = ch.validChapterNumber ?? kv.validVolumeNumber ?? seq
+                    orderByChapterID[ch.id] = (num, title)
+                    seq += 1
+                }
+            }
+            for vol in series.volumes {
+                if let rp = vol.remotePath,
+                   case .chapter(_, _, _, _, let chId, _)? = KavitaURLCodec.parse(rp),
+                   let (num, title) = orderByChapterID[chId] {
+                    vol.volumeNumber = num
+                    vol.title = title
+                }
+            }
+        }
+        try? modelContext.save()
     }
 }

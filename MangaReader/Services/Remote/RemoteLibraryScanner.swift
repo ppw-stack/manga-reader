@@ -762,7 +762,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
 
             var chapterSeq = 1.0
             for kavitaVol in volumes {
-                let chapters = kavitaVol.chapters ?? []
+                let chapters = kavitaVol.sortedChapters
                 for chapter in chapters {
                     discoveredChapters += 1
                     discoveredCount = discoveredChapters
@@ -782,20 +782,26 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                         )
                     )
                     let title: String
-                    if chapters.count == 1, let volName = kavitaVol.name, !volName.isEmpty, volName != "0" {
+                    if chapters.count == 1,
+                       let volName = kavitaVol.name,
+                       !volName.isEmpty,
+                       volName != "0",
+                       kavitaVol.validVolumeNumber != nil {
                         title = volName
                     } else {
                         title = chapter.displayTitle
                     }
+                    let resolvedVolNum = chapter.validChapterNumber ?? kavitaVol.validVolumeNumber ?? chapterSeq
 
                     if let existingVol = volumesByRemotePath[remotePath] {
+                        existingVol.title = title
+                        existingVol.volumeNumber = resolvedVolNum
                         existingVol.totalPages = totalPages
                         existingVol.currentPage = min(max(existingVol.currentPage, remoteLocalPage), totalPages)
                     } else {
-                        let volNum = Double(chapter.number ?? "") ?? kavitaVol.minNumber ?? kavitaVol.number ?? chapterSeq
                         let newVol = ComicVolume(
                             title: title,
-                            volumeNumber: volNum,
+                            volumeNumber: resolvedVolNum,
                             fileFormat: "KAVITA",
                             fileSizeBytes: 0,
                             remotePath: remotePath,

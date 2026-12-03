@@ -96,5 +96,33 @@ final class KavitaClientTests: XCTestCase {
         XCTAssertEqual(meta.cleanedSummary, "一段关于星际旅行的故事\n第二行")
         XCTAssertEqual(meta.resolvedTags, ["科幻", "完结", "2024年"])
         XCTAssertEqual(meta.isOngoingStatus, false)
+
+        // Kavita 哨兵卷号（-100000 / 100000）过滤与排序
+        let sentinelJSON = """
+        [
+          {
+            "id": 3, "name": "Specials", "number": 100000, "minNumber": 100000,
+            "chapters": [{"id": 301, "number": "-100000", "titleName": "番外篇", "pages": 12, "isSpecial": true}]
+          },
+          {
+            "id": 2, "name": "Vol. 2", "number": 2, "minNumber": 2,
+            "chapters": [{"id": 201, "number": "-100000", "pages": 180}]
+          },
+          {
+            "id": 1, "name": "Vol. 1", "number": 1, "minNumber": 1,
+            "chapters": [{"id": 101, "number": "-100000", "pages": 190}]
+          }
+        ]
+        """
+        let decodedSentinels = try JSONDecoder().decode([KavitaVolumeDTO].self, from: Data(sentinelJSON.utf8))
+        let sortedSentinels = decodedSentinels.sorted { lhs, rhs in
+            let lr = lhs.sortRank
+            let rr = rhs.sortRank
+            if lr.0 != rr.0 { return lr.0 < rr.0 }
+            return lr.1 < rr.1
+        }
+        XCTAssertEqual(sortedSentinels.map(\.id), [1, 2, 3])
+        XCTAssertNil(sortedSentinels[0].sortedChapters.first?.validChapterNumber)
+        XCTAssertEqual(sortedSentinels[0].validVolumeNumber, 1)
     }
 }

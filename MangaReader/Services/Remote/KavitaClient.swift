@@ -248,6 +248,8 @@ public struct KavitaChapterDTO: Codable, Sendable, Equatable {
     public let id: Int
     public let range: String?
     public let number: String?
+    public let minNumber: Double?
+    public let sortOrder: Double?
     public let title: String?
     public let titleName: String?
     public let summary: String?
@@ -256,6 +258,19 @@ public struct KavitaChapterDTO: Codable, Sendable, Equatable {
     public let volumeId: Int?
     public let isSpecial: Bool?
 
+    /// 过滤 Kavita 哨兵值（-100000 = Default/LooseLeaf, 100000 = Special）
+    public static func isValidOrderNumber(_ value: Double?) -> Bool {
+        guard let value else { return false }
+        return abs(value) < 99_999
+    }
+
+    public var validChapterNumber: Double? {
+        if let n = minNumber, Self.isValidOrderNumber(n) { return n }
+        if let raw = number, let parsed = Double(raw), Self.isValidOrderNumber(parsed) { return parsed }
+        if let s = sortOrder, Self.isValidOrderNumber(s) { return s }
+        return nil
+    }
+
     public var displayTitle: String {
         if let titleName, !titleName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return titleName
@@ -263,10 +278,12 @@ public struct KavitaChapterDTO: Codable, Sendable, Equatable {
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return title
         }
-        if let range, !range.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if let range, !range.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           Double(range).map({ Self.isValidOrderNumber($0) }) ?? true {
             return range
         }
-        if let number, !number.isEmpty {
+        if let number, !number.isEmpty,
+           Double(number).map({ Self.isValidOrderNumber($0) }) ?? true {
             return "第 \(number) 话"
         }
         return "章节 #\(id)"
@@ -281,6 +298,37 @@ public struct KavitaVolumeDTO: Codable, Sendable, Equatable {
     public let pages: Int?
     public let pagesRead: Int?
     public let chapters: [KavitaChapterDTO]?
+
+    public var validVolumeNumber: Double? {
+        if let m = minNumber, KavitaChapterDTO.isValidOrderNumber(m) { return m }
+        if let n = number, KavitaChapterDTO.isValidOrderNumber(n) { return n }
+        return nil
+    }
+
+    public var sortRank: (Int, Double, String) {
+        let raw = minNumber ?? number ?? 0
+        if raw >= 99_999 {
+            return (2, raw, name ?? "")      // Special 排在最后
+        } else if raw <= -99_999 {
+            return (1, 0, name ?? "")        // Loose-leaf 散话排在正卷之后、番外之前
+        } else {
+            return (0, raw, name ?? "")      // 正卷按卷号升序
+        }
+    }
+
+    public var sortedChapters: [KavitaChapterDTO] {
+        (chapters ?? []).sorted { lhs, rhs in
+            let lSpecial = lhs.isSpecial ?? false
+            let rSpecial = rhs.isSpecial ?? false
+            if lSpecial != rSpecial { return !lSpecial && rSpecial }
+            let lNum = lhs.sortOrder ?? lhs.validChapterNumber
+            let rNum = rhs.sortOrder ?? rhs.validChapterNumber
+            if let l = lNum, let r = rNum, l != r {
+                return l < r
+            }
+            return lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
+        }
+    }
 }
 
 public struct KavitaProgressDTO: Codable, Sendable, Equatable {
@@ -556,7 +604,13 @@ public final class KavitaClient: @unchecked Sendable {
     public func fetchVolumes(sourceID: UUID, seriesId: Int) async throws -> [KavitaVolumeDTO] {
         let data = try await authenticatedData(sourceID: sourceID, path: "/api/Series/volumes?seriesId=\(seriesId)", method: "GET")
         let volumes = try JSONDecoder().decode([KavitaVolumeDTO].self, from: data)
-        return volumes.sorted { ($0.minNumber ?? $0.number ?? 0) < ($1.minNumber ?? $1.number ?? 0) }
+        return volumes.sorted { lhs, rhs in
+            let lr = lhs.sortRank
+            let rr = rhs.sortRank
+            if lr.0 != rr.0 { return lr.0 < rr.0 }
+            if lr.1 != rr.1 { return lr.1 < rr.1 }
+            return lr.2.localizedStandardCompare(rr.2) == .orderedAscending
+        }
     }
 
     public func fetchSeriesCoverData(sourceID: UUID, seriesId: Int) async throws -> Data {
@@ -669,11 +723,15 @@ public final class KavitaClient: @unchecked Sendable {
             let volumes = try await fetchVolumes(sourceID: sourceID, seriesId: seriesId)
             var items: [RemoteDirectoryItem] = []
             for volume in volumes {
-                let chapters = volume.chapters ?? []
+                let chapters = volume.sortedChapters
                 for chapter in chapters {
                     let pages = chapter.pages ?? volume.pages ?? 0
                     let name: String
-                    if chapters.count == 1, let volName = volume.name, !volName.isEmpty, volName != "0" {
+                    if chapters.count == 1,
+                       let volName = volume.name,
+                       !volName.isEmpty,
+                       volName != "0",
+                       volume.validVolumeNumber != nil {
                         name = "\(volName) (\(pages)页)"
                     } else {
                         name = "\(chapter.displayTitle) (\(pages)页)"

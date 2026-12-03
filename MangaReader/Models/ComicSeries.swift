@@ -124,7 +124,12 @@ public final class ComicSeries {
     }
 
     public var sortedVolumes: [ComicVolume] {
-        volumes.sorted { $0.volumeNumber < $1.volumeNumber }
+        volumes.sorted { lhs, rhs in
+            if lhs.volumeNumber != rhs.volumeNumber {
+                return lhs.volumeNumber < rhs.volumeNumber
+            }
+            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+        }
     }
 
     public var activeVolume: ComicVolume? {
