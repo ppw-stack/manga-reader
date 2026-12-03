@@ -561,6 +561,9 @@ struct AddRemoteSourceSheet: View {
                         let finalHostURL: String
                         if protocolType == .guangyapan {
                             finalHostURL = GuangYaPanURLCodec.makeURL(sourceID: sourceID, fileID: "root")
+                        } else if protocolType == .smb {
+                            let raw = hostURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                            finalHostURL = raw.lowercased().hasPrefix("smb://") ? raw : "smb://\(raw)"
                         } else {
                             finalHostURL = hostURL.trimmingCharacters(in: .whitespacesAndNewlines)
                         }

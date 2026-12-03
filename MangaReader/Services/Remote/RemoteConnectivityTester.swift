@@ -36,15 +36,35 @@ public enum RemoteConnectivityTester {
         password: String? = nil,
         timeout: TimeInterval = 6.0
     ) async -> ConnectivityResult {
-        guard let url = URL(string: hostURLString.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let host = url.host, !host.isEmpty else {
-            return .offline(reason: "服务器地址格式无效")
-        }
-
-        let start = Date()
+        let trimmed = hostURLString.trimmingCharacters(in: .whitespacesAndNewlines)
 
         switch protocolType {
+        case .smb:
+            return await SMBClient().testConnection(
+                urlString: trimmed,
+                username: username,
+                password: password
+            )
+
+        case .icloud:
+            return .online(latencyMs: 1)
+
+        case .guangyapan:
+            if let raw = password, let cred = try? GuangYaPanCredential.fromJSONString(raw) {
+                return await GuangYaPanClient.shared.testConnection(credential: cred)
+            }
+            return .authRequired(latencyMs: 1)
+
+        case .local:
+            return .online(latencyMs: 15)
+
         case .webdav, .opds:
+            guard let url = URL(string: trimmed),
+                  let host = url.host, !host.isEmpty else {
+                return .offline(reason: "服务器地址格式无效")
+            }
+
+            let start = Date()
             var request = URLRequest(url: url, timeoutInterval: timeout)
             request.httpMethod = (protocolType == .webdav) ? "PROPFIND" : "GET"
             if protocolType == .webdav {
@@ -72,25 +92,6 @@ public enum RemoteConnectivityTester {
             } catch {
                 return .offline(reason: error.localizedDescription)
             }
-
-        case .smb:
-            return await SMBClient().testConnection(
-                urlString: hostURLString,
-                username: username,
-                password: password
-            )
-
-        case .icloud:
-            return .online(latencyMs: 1)
-
-        case .guangyapan:
-            if let raw = password, let cred = try? GuangYaPanCredential.fromJSONString(raw) {
-                return await GuangYaPanClient.shared.testConnection(credential: cred)
-            }
-            return .authRequired(latencyMs: 1)
-
-        case .local:
-            return .online(latencyMs: 15)
         }
     }
 
