@@ -57,6 +57,8 @@ struct ImmersiveReaderView: View {
 
     @State private var decodedPages: [Int: CGImage] = [:]
     @State private var enhancedPages: [Int: CGImage] = [:]
+    @State private var aiInferenceProgress: (done: Int, total: Int)?
+    @State private var aiEnhanceTask: Task<Void, Never>?
     @State private var widePageIndices: Set<Int> = []
     @State private var zipReader: ZipArchiveReader?
     @State private var rarReader: RarArchiveReader?
@@ -198,6 +200,7 @@ struct ImmersiveReaderView: View {
             autoScrollTask?.cancel()
             sleepTimerTask?.cancel()
             kavitaProgressSyncTask?.cancel()
+            aiEnhanceTask?.cancel()
             syncKavitaProgressImmediately(page: volume.currentPage)
         }
         .onChange(of: settings.keepScreenAwake) { _, awake in
@@ -459,14 +462,25 @@ struct ImmersiveReaderView: View {
     // MARK: - AI 动态浮标
 
     private func aiOverlayBadges(badgeText: String) -> some View {
-        VStack {
+        let modelTitle = ModelDownloadManager.shared.activeModelDisplayName
+        let isReady = enhancedPages[volume.currentPage] != nil
+        return VStack {
             HStack {
                 HStack(spacing: 5) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(isComparingOriginal ? "原图对比中" : badgeText)
-                        .font(.system(size: 11, weight: .bold))
-                        .monospacedDigit()
+                    if let prog = aiInferenceProgress, !isReady {
+                        ProgressView()
+                            .scaleEffect(0.65)
+                            .tint(.white)
+                        Text("AI 超分推理中 \(prog.done)/\(prog.total)...")
+                            .font(.system(size: 11, weight: .bold))
+                            .monospacedDigit()
+                    } else {
+                        Image(systemName: isComparingOriginal ? "eye" : "sparkles")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(isComparingOriginal ? "原图对比中" : (isReady ? "\(modelTitle) · 已生效" : badgeText))
+                            .font(.system(size: 11, weight: .bold))
+                            .monospacedDigit()
+                    }
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
@@ -1208,22 +1222,43 @@ struct ImmersiveReaderView: View {
     }
 
     private func triggerSuperResolutionForVisiblePages() {
-        guard settings.aiSuperResEnabled else { return }
+        aiEnhanceTask?.cancel()
+        guard settings.aiSuperResEnabled else {
+            aiInferenceProgress = nil
+            return
+        }
         let pages = settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage]
         let strength = settings.aiStrength
         let preserve = settings.preserveScreentone
+        let pending = pages.compactMap { p -> (Int, CGImage)? in
+            guard enhancedPages[p] == nil, let base = decodedPages[p] else { return nil }
+            return (p, base)
+        }
+        guard !pending.isEmpty else {
+            aiInferenceProgress = nil
+            return
+        }
 
-        for page in pages {
-            guard enhancedPages[page] == nil, let base = decodedPages[page] else { continue }
-            Task {
+        aiEnhanceTask = Task {
+            for (page, base) in pending {
+                guard !Task.isCancelled else { return }
                 let result = await SuperResolutionPipeline.shared.enhance(
                     image: base,
                     strength: strength,
-                    preserveScreentone: preserve
+                    preserveScreentone: preserve,
+                    onProgress: { done, total in
+                        Task { @MainActor in
+                            aiInferenceProgress = (done, total)
+                        }
+                    }
                 )
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
                     enhancedPages[page] = result
                 }
+            }
+            await MainActor.run {
+                aiInferenceProgress = nil
             }
         }
     }
