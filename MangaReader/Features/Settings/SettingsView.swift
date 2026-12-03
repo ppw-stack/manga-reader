@@ -281,7 +281,10 @@ struct SettingsView: View {
 }
 
 struct LocalOfflineDirectoryView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Query private var allVolumes: [ComicVolume]
     @State private var files = StorageManager.shared.listLocalComicFiles()
+    @State private var activeVolume: ComicVolume?
 
     var body: some View {
         List {
@@ -291,24 +294,41 @@ struct LocalOfflineDirectoryView: View {
             } else {
                 ForEach(files, id: \.self) { url in
                     let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                    HStack(spacing: 12) {
-                        Image(systemName: "doc.zipper")
-                            .foregroundStyle(ThemeTokens.accentPrimary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(url.lastPathComponent)
-                                .font(.system(size: 14, weight: .medium))
-                                .lineLimit(2)
-                            Text(StorageBreakdown.format(Int64(size)))
-                                .font(.system(size: 12))
-                                .monospacedDigit()
-                                .foregroundStyle(ThemeTokens.textSecondary)
+                    let matched = matchedVolume(for: url)
+                    Button {
+                        openCachedFile(url, matched: matched)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "doc.zipper")
+                                .foregroundStyle(ThemeTokens.accentPrimary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(displayTitle(for: url, matched: matched))
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(ThemeTokens.textPrimary)
+                                    .lineLimit(2)
+                                Text("\(url.lastPathComponent) · \(StorageBreakdown.format(Int64(size)))")
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(ThemeTokens.textSecondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 20))
+                                .foregroundStyle(ThemeTokens.accentPrimary)
                         }
                     }
+                    .buttonStyle(.plain)
                 }
                 .onDelete { offsets in
                     for idx in offsets {
-                        try? FileManager.default.removeItem(at: files[idx])
+                        let url = files[idx]
+                        try? FileManager.default.removeItem(at: url)
+                        if let matched = matchedVolume(for: url) {
+                            matched.localCachePath = nil
+                        }
                     }
+                    try? modelContext.save()
                     files = StorageManager.shared.listLocalComicFiles()
                 }
             }
@@ -318,6 +338,56 @@ struct LocalOfflineDirectoryView: View {
         .onAppear {
             files = StorageManager.shared.listLocalComicFiles()
         }
+        .fullScreenCover(item: $activeVolume) { volume in
+            ImmersiveReaderView(volume: volume)
+        }
+    }
+
+    private func matchedVolume(for url: URL) -> ComicVolume? {
+        let name = url.lastPathComponent
+        return allVolumes.first { vol in
+            guard let p = vol.localCachePath else { return false }
+            return p == url.path || (p as NSString).lastPathComponent == name
+        }
+    }
+
+    private func displayTitle(for url: URL, matched: ComicVolume?) -> String {
+        if let matched {
+            if let seriesTitle = matched.series?.title, !seriesTitle.isEmpty {
+                return "\(seriesTitle) · \(matched.title)"
+            }
+            return matched.title
+        }
+        return url.deletingPathExtension().lastPathComponent
+    }
+
+    private func openCachedFile(_ url: URL, matched: ComicVolume?) {
+        if let matched {
+            matched.localCachePath = url.path
+            try? modelContext.save()
+            activeVolume = matched
+            return
+        }
+
+        let format = (try? ArchiveEntryFilter.sniffFormat(at: url).displayFormatTag) ?? url.pathExtension.uppercased()
+        var pageCount = 1
+        if let reader = try? ZipArchiveReader(url: url), reader.pageCount > 0 {
+            pageCount = reader.pageCount
+        } else if let reader = try? PDFArchiveReader(url: url), reader.pageCount > 0 {
+            pageCount = reader.pageCount
+        } else if let reader = try? RarArchiveReader(url: url), reader.pageCount > 0 {
+            pageCount = reader.pageCount
+        }
+        let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        activeVolume = ComicVolume(
+            title: url.deletingPathExtension().lastPathComponent,
+            volumeNumber: 1,
+            fileFormat: format,
+            fileSizeBytes: size,
+            localCachePath: url.path,
+            totalPages: pageCount,
+            currentPage: 1
+        )
     }
 }
 

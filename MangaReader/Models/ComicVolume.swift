@@ -73,9 +73,29 @@ public final class ComicVolume {
         ByteCountFormatter.string(fromByteCount: fileSizeBytes, countStyle: .file)
     }
 
+    /// 解析本地缓存文件真实路径（兼容 App 覆盖安装后沙盒容器 UUID 变化）
+    public var resolvedLocalCacheURL: URL? {
+        guard let path = localCachePath, !path.isEmpty else { return nil }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: path) {
+            return URL(fileURLWithPath: path)
+        }
+        let fileName = (path as NSString).lastPathComponent
+        guard !fileName.isEmpty else { return nil }
+        let inLocal = StorageManager.shared.localComicsDirectory.appendingPathComponent(fileName)
+        if fm.fileExists(atPath: inLocal.path) {
+            return inLocal
+        }
+        let inTemp = StorageManager.shared.tempCacheDirectory.appendingPathComponent(fileName)
+        if fm.fileExists(atPath: inTemp.path) {
+            return inTemp
+        }
+        return nil
+    }
+
     /// 离线缓存状态与“已读”状态彻底解耦 (SPEC §3.3)
     public var cacheState: VolumeCacheState {
-        if let path = localCachePath, !path.isEmpty {
+        if resolvedLocalCacheURL != nil {
             return .cachedLocally
         }
         let nonStreamable: Set<String> = ["CBR", "RAR", "7Z", "CB7"]

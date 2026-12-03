@@ -831,8 +831,11 @@ struct ImmersiveReaderView: View {
     // MARK: - 归档解码、[-1, +3] 预加载、自动滚动与外设
 
     private func openArchiveIfLocal() {
-        if let path = volume.localCachePath, FileManager.default.fileExists(atPath: path) {
-            let url = URL(fileURLWithPath: path)
+        if let url = volume.resolvedLocalCacheURL {
+            if volume.localCachePath != url.path {
+                volume.localCachePath = url.path
+                try? modelContext.save()
+            }
             guard let format = try? ArchiveEntryFilter.sniffFormat(at: url) else { return }
             switch format {
             case .zip:

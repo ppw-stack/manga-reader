@@ -159,7 +159,11 @@ final class MangaReaderCoreTests: XCTestCase {
         XCTAssertTrue(vol.isRead)
         XCTAssertEqual(vol.currentPage, 186)
 
-        let settings = ReaderSettings()
+        let suiteName = "com.mangareader.tests.\(UUID().uuidString)"
+        let isolatedDefaults = UserDefaults(suiteName: suiteName)!
+        defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = ReaderSettings(defaults: isolatedDefaults)
         XCTAssertNil(settings.aiOverlayBadgeText)
         settings.aiSuperResEnabled = true
         settings.preserveScreentone = true
