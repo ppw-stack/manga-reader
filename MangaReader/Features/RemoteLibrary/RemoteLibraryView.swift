@@ -162,7 +162,7 @@ struct RemoteLibraryView: View {
             Text("尚未添加 NAS / 远程书库")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(ThemeTokens.textPrimary)
-            Text("添加 SMB、WebDAV 或 Komga 书库后，进入目录点击「扫描入书架」即可将漫画同步到书架。")
+            Text("添加 SMB、WebDAV、OPDS 或 Kavita 书库后，进入目录点击「扫描入书架」即可将漫画同步到书架。")
                 .font(.system(size: 13))
                 .foregroundStyle(ThemeTokens.textSecondary)
                 .multilineTextAlignment(.center)
@@ -496,7 +496,7 @@ struct AddRemoteSourceSheet: View {
                     Picker("协议类型", selection: $protocolType) {
                         Text("SMB").tag(SourceProtocol.smb)
                         Text("WebDAV").tag(SourceProtocol.webdav)
-                        Text("Komga / OPDS").tag(SourceProtocol.opds)
+                        Text("OPDS").tag(SourceProtocol.opds)
                         Text("Kavita").tag(SourceProtocol.kavita)
                         Text("光鸭网盘").tag(SourceProtocol.guangyapan)
                     }

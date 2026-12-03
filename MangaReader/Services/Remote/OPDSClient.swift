@@ -59,7 +59,7 @@ public enum OPDSError: Error, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .httpError(let code): return "OPDS / Komga 服务器错误 (HTTP \(code))"
+        case .httpError(let code): return "OPDS 服务器错误 (HTTP \(code))"
         case .xmlParseFailed: return "OPDS Atom XML 解析失败"
         }
     }
