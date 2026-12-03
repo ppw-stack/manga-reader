@@ -12,7 +12,8 @@ struct MangaReaderApp: App {
             ComicVolume.self,
             RemoteSource.self,
             ReadingSessionLog.self,
-            SmartCollection.self
+            SmartCollection.self,
+            TrackingBinding.self
         ])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {

@@ -4,6 +4,8 @@ import SwiftData
 /// 04 作品详情页（浅色极简风：模糊头图、ComicInfo 胶囊、主操作栏、折叠简介、卷列表）
 struct ComicDetailView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(ReaderSettings.self) private var readerSettings
+    @Query private var allBindings: [TrackingBinding]
     @Bindable var series: ComicSeries
     let onOpenVolume: (ComicVolume) -> Void
 
@@ -13,7 +15,14 @@ struct ComicDetailView: View {
     @State private var selectedVolumeIDs: Set<UUID> = []
     @State private var showCollectionSheet = false
     @State private var showMetadataMatchSheet = false
+    @State private var showTrackingBindSheet = false
+    @State private var trackingConflict: (binding: TrackingBinding, remoteProgress: Int, localProgress: Int)?
+    @State private var trackingBanner: String?
     @State private var newCollectionName = ""
+
+    private var seriesBindings: [TrackingBinding] {
+        allBindings.filter { $0.series?.id == series.id }
+    }
     @State private var volumeDownloadProgress: [UUID: Double] = [:]
     @State private var batchDownloadTask: Task<Void, Never>?
     @State private var downloadStatusBanner: String?
@@ -27,6 +36,8 @@ struct ComicDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 heroHeader
+                trackingBadgesRow
+                    .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
                 primaryActionBar
                     .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
                 if let downloadStatusBanner {
@@ -91,6 +102,11 @@ struct ComicDetailView: View {
                     } label: {
                         Label("刮削元数据", systemImage: "sparkles.rectangle.stack")
                     }
+                    Button {
+                        showTrackingBindSheet = true
+                    } label: {
+                        Label("关联 Bangumi / AniList", systemImage: "link.badge.plus")
+                    }
                     if series.sourceType == .kavita {
                         Button {
                             Task { await refreshKavitaMetadata() }
@@ -112,6 +128,32 @@ struct ComicDetailView: View {
         }
         .sheet(isPresented: $showMetadataMatchSheet) {
             MetadataMatchSheet(series: series)
+        }
+        .sheet(isPresented: $showTrackingBindSheet) {
+            TrackingBindSheet(series: series, existingBindings: seriesBindings) { binding in
+                syncSingleBinding(binding)
+            }
+        }
+        .alert(
+            "远端阅读进度更高",
+            isPresented: Binding(
+                get: { trackingConflict != nil },
+                set: { if !$0 { trackingConflict = nil } }
+            )
+        ) {
+            Button("拉取远端进度到本地") {
+                if let conflict = trackingConflict {
+                    applyRemoteProgressLocally(conflict.remoteProgress, binding: conflict.binding)
+                }
+                trackingConflict = nil
+            }
+            Button("忽略", role: .cancel) {
+                trackingConflict = nil
+            }
+        } message: {
+            if let conflict = trackingConflict {
+                Text("\(conflict.binding.providerEnum.displayName) 记录已读至第 \(conflict.remoteProgress) 卷，高于本地（第 \(conflict.localProgress) 卷）。为防止进度倒退，未自动覆盖远端。")
+            }
         }
         .sheet(isPresented: $showCollectionSheet) {
             NavigationStack {
@@ -659,5 +701,126 @@ struct ComicDetailView: View {
             }
         }
         try? modelContext.save()
+    }
+
+    // MARK: - 第三方进度追踪胶囊与同步 (SPEC v1.2 §3.1)
+
+    @ViewBuilder
+    private var trackingBadgesRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if seriesBindings.isEmpty {
+                        Button {
+                            showTrackingBindSheet = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "link.badge.plus")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text("关联 Bangumi / AniList")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(ThemeTokens.accentPrimary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(ThemeTokens.accentPrimary.opacity(0.10), in: Capsule())
+                        }
+                    } else {
+                        ForEach(seriesBindings) { binding in
+                            Menu {
+                                Button {
+                                    syncSingleBinding(binding)
+                                } label: {
+                                    Label("立即同步进度", systemImage: "arrow.triangle.2.circlepath")
+                                }
+                                Button(role: .destructive) {
+                                    modelContext.delete(binding)
+                                    try? modelContext.save()
+                                    trackingBanner = "已解除 \(binding.providerEnum.displayName) 关联"
+                                } label: {
+                                    Label("解除关联", systemImage: "link.badge.minus")
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "checkmark.seal.fill")
+                                        .font(.system(size: 11))
+                                    let scoreText = binding.remoteScore.map { String(format: " ★%.1f", $0) } ?? ""
+                                    let syncedText = binding.lastSyncedChapter > 0 ? " · 第\(Int(binding.lastSyncedChapter))卷" : ""
+                                    Text("\(binding.providerEnum.displayName)\(scoreText)\(syncedText)")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .monospacedDigit()
+                                }
+                                .foregroundStyle(ThemeTokens.statusSuccess)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(ThemeTokens.statusSuccess.opacity(0.12), in: Capsule())
+                            }
+                        }
+
+                        if seriesBindings.count < TrackingProvider.allCases.count {
+                            Button {
+                                showTrackingBindSheet = true
+                            } label: {
+                                Image(systemName: "plus.circle")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(ThemeTokens.accentPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let trackingBanner {
+                Text(trackingBanner)
+                    .font(.caption)
+                    .foregroundStyle(ThemeTokens.textSecondary)
+            }
+        }
+    }
+
+    private func syncSingleBinding(_ binding: TrackingBinding) {
+        let progress = TrackingSyncService.computeLocalProgress(for: series)
+        let incognito = readerSettings.incognitoMode
+        let isPrivate = series.isPrivateVault
+
+        Task {
+            let decision = await TrackingSyncService.shared.syncBinding(
+                provider: binding.providerEnum,
+                subjectID: binding.remoteSubjectID,
+                localProgress: progress.completedVolumeCount,
+                isCompleted: progress.isFullyCompleted,
+                incognitoMode: incognito,
+                isPrivateVault: isPrivate
+            )
+            await MainActor.run {
+                switch decision {
+                case .pushed(let count):
+                    binding.lastSyncedChapter = Double(count)
+                    binding.lastSyncedAt = Date()
+                    try? modelContext.save()
+                    trackingBanner = "已同步至 \(binding.providerEnum.displayName)（第 \(count) 卷）"
+                case .remoteAhead(let remote, let local):
+                    trackingConflict = (binding, remote, local)
+                case .blockedByPrivacy:
+                    trackingBanner = "无痕模式或隐私书架已自动阻断第三方上报"
+                case .notAuthorized:
+                    trackingBanner = "请先在「设置 → 第三方进度追踪」登录 \(binding.providerEnum.displayName)"
+                case .queuedOffline:
+                    trackingBanner = "网络异常，已加入离线待同步队列，联网后自动重试"
+                }
+            }
+        }
+    }
+
+    private func applyRemoteProgressLocally(_ remoteVolumes: Int, binding: TrackingBinding) {
+        let sorted = series.sortedVolumes
+        for (idx, vol) in sorted.enumerated() where idx < remoteVolumes {
+            vol.isRead = true
+            vol.currentPage = max(vol.currentPage, vol.totalPages)
+        }
+        binding.lastSyncedChapter = Double(remoteVolumes)
+        binding.lastSyncedAt = Date()
+        try? modelContext.save()
+        trackingBanner = "已从 \(binding.providerEnum.displayName) 拉取进度至第 \(remoteVolumes) 卷"
     }
 }

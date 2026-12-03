@@ -91,6 +91,18 @@ struct SettingsView: View {
             // 3. 隐私与安全
             Section("隐私与安全") {
                 NavigationLink {
+                    TrackingSettingsView()
+                } label: {
+                    HStack {
+                        Label("第三方进度追踪", systemImage: "arrow.triangle.2.circlepath.circle")
+                        Spacer()
+                        let count = TrackingAuthService.shared.authorizedProvidersCount
+                        Text(count > 0 ? "已授权 \(count) 个" : "未授权")
+                            .font(.subheadline)
+                            .foregroundStyle(count > 0 ? ThemeTokens.statusSuccess : ThemeTokens.textSecondary)
+                    }
+                }
+                NavigationLink {
                     ReadingStatsView()
                 } label: {
                     Label("本地阅读统计", systemImage: "chart.bar.xaxis")

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		026ED0D96AC0EA3AD45E4A2F /* TrackingSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEB03D112AA27073C33D8A78 /* TrackingSyncService.swift */; };
 		058B36F6585C1E98E172715E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 695EC6E5467185D723AEB6C7 /* Assets.xcassets */; };
 		0B52E216818A2381DCAA3B83 /* BorderCropDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96285B00693332D2F918EA87 /* BorderCropDetector.swift */; };
 		0C7EC41DF93FBD2BFCF5E490 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 0F4EAF10A2E8927E37CCD45A /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -17,6 +18,7 @@
 		32CA2CFEB6C486BD002A7180 /* ImageIODecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85FF6AB4C1E54FA1235931E0 /* ImageIODecoder.swift */; };
 		38B1DEF3279FC4FD7B56B307 /* PDFArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28CBC13810F70ED5329B2725 /* PDFArchiveReader.swift */; };
 		3CD20D00A8629103914C6532 /* ComicSeries.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A315E0306A32245EF433436 /* ComicSeries.swift */; };
+		46AE902B2229088AE40AFDBA /* TrackingBinding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 274C7D19427BF12AFEBE53EA /* TrackingBinding.swift */; };
 		46DFD841D4F02F1333CC14B4 /* ThemeTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CCED9B3D3EC79C2D48889B9 /* ThemeTokens.swift */; };
 		488B958BD9A5703C9C70F45A /* ImmersiveReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB25462C1BDA3E65066516DC /* ImmersiveReaderView.swift */; };
 		4A6BE22B1839DF49AEB7C8D3 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 39C9B051ADED886BD1F43F21 /* libz.tbd */; };
@@ -42,17 +44,20 @@
 		92D6A2A01B0D5FCDCC388B67 /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F5C486F963BCAB5DFC8EF4 /* DownloadManager.swift */; };
 		92DB01E585F978342F685355 /* RTLProgressSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 961B41DADF6418A0DCB3A8C2 /* RTLProgressSlider.swift */; };
 		9936B3B13E1600E771DD679D /* WiFiTransferServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 659E00A313BE657919A2043B /* WiFiTransferServer.swift */; };
+		9950A78BB9F1D72670385E51 /* TrackingAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 838DC256E89D33E1D5260899 /* TrackingAuthService.swift */; };
 		9E76BE2C59D5426F17939E12 /* RemoteZipArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B592002545E516908F196AA7 /* RemoteZipArchiveReader.swift */; };
 		A4FEB72FA2B6E86E903B223F /* ReaderInputController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F529198EA6A84D4283A666F /* ReaderInputController.swift */; };
 		A6A783FF406713825891E7B5 /* SampleCovers in Resources */ = {isa = PBXBuildFile; fileRef = 64A14DFDDE8018827F37DF5B /* SampleCovers */; };
 		A9A9E48E0E941DBDEEA622B0 /* ZipArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BC53565B73C2F7B9B7A590C /* ZipArchiveReader.swift */; };
 		AC7D9996C588374BF5C93E2A /* MetadataMatchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A9F3C2C76E5921CB428A48 /* MetadataMatchSheet.swift */; };
+		AD4A6C8841DAEFEC2123FDB2 /* TrackingBindSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB3BCC696129B7DB17D317D3 /* TrackingBindSheet.swift */; };
 		AE89A221C2EE16D2D2FD4845 /* LiveTextImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 407476D517EF4BE28AA45BCE /* LiveTextImageView.swift */; };
 		B44A6B36FA17BDDF3C10CD75 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = 0F4EAF10A2E8927E37CCD45A /* AMSMB2 */; };
 		B4E00A00BA10198F3F2BA8C3 /* WideSpreadSplitPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8718258B5461B6698D3ECB02 /* WideSpreadSplitPlanner.swift */; };
 		B8832501BFF9BB21FA8EE0F8 /* BookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D69827FDABEFEBD75878242C /* BookshelfView.swift */; };
 		B8A6934C32FF4957722515C5 /* WebDAVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44E5C967DDBAAFCCED266A8 /* WebDAVClient.swift */; };
 		BB6191D87762778A484753B9 /* ZipArchiveWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1112B7C1C097673000C19DF8 /* ZipArchiveWriter.swift */; };
+		BCE379D4A527FEE787E9B023 /* TrackingSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F70978FDB116EA3B6447CBB /* TrackingSettingsView.swift */; };
 		C0BA36558ED264A139AEEFEA /* ModelDownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9B018287278EB6BD8DC5014 /* ModelDownloadManager.swift */; };
 		C3ED3A6B06910486F02AC631 /* ArchiveFormatSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1AD9CF991D96B137D09992 /* ArchiveFormatSniffer.swift */; };
 		CB690D47B15D7C7DA315ED76 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE3A98D271A9255CAF335033 /* SettingsView.swift */; };
@@ -98,6 +103,7 @@
 		16AF7D557EE68D9371DE4977 /* MangaReaderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MangaReaderApp.swift; sourceTree = "<group>"; };
 		1830162AF984FB9F4CFCA170 /* ComicVolume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicVolume.swift; sourceTree = "<group>"; };
 		1EF1907857CB93150FA52D7F /* KavitaClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KavitaClient.swift; sourceTree = "<group>"; };
+		274C7D19427BF12AFEBE53EA /* TrackingBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingBinding.swift; sourceTree = "<group>"; };
 		28CBC13810F70ED5329B2725 /* PDFArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFArchiveReader.swift; sourceTree = "<group>"; };
 		2CCED9B3D3EC79C2D48889B9 /* ThemeTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeTokens.swift; sourceTree = "<group>"; };
 		2D8AA7AEEC337DE6C61772F4 /* ComicImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicImporter.swift; sourceTree = "<group>"; };
@@ -116,6 +122,7 @@
 		5A315E0306A32245EF433436 /* ComicSeries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicSeries.swift; sourceTree = "<group>"; };
 		5B4C487CB607A258CFD333E0 /* RemoteLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteLibraryView.swift; sourceTree = "<group>"; };
 		5C3E694B2E67FC8B28BFA1CB /* BiometricAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricAuthService.swift; sourceTree = "<group>"; };
+		5F70978FDB116EA3B6447CBB /* TrackingSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingSettingsView.swift; sourceTree = "<group>"; };
 		64A14DFDDE8018827F37DF5B /* SampleCovers */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SampleCovers; path = MangaReader/Resources/SampleCovers; sourceTree = SOURCE_ROOT; };
 		659E00A313BE657919A2043B /* WiFiTransferServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiTransferServer.swift; sourceTree = "<group>"; };
 		695EC6E5467185D723AEB6C7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -123,6 +130,7 @@
 		69E322BCE585FB4D8BCD7C4E /* RemoteConnectivityTester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConnectivityTester.swift; sourceTree = "<group>"; };
 		72834489D60160B3E6454074 /* StorageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageManager.swift; sourceTree = "<group>"; };
 		72D57525628A64334C57A838 /* SMBClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBClient.swift; sourceTree = "<group>"; };
+		838DC256E89D33E1D5260899 /* TrackingAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingAuthService.swift; sourceTree = "<group>"; };
 		85FF6AB4C1E54FA1235931E0 /* ImageIODecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageIODecoder.swift; sourceTree = "<group>"; };
 		8718258B5461B6698D3ECB02 /* WideSpreadSplitPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WideSpreadSplitPlanner.swift; sourceTree = "<group>"; };
 		93000387FFB4C887A82DF405 /* ReaderZoomablePageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderZoomablePageView.swift; sourceTree = "<group>"; };
@@ -149,6 +157,8 @@
 		ED1AD9CF991D96B137D09992 /* ArchiveFormatSniffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveFormatSniffer.swift; sourceTree = "<group>"; };
 		F3E5A4F814E35D12E62C21A9 /* RemoteSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteSource.swift; sourceTree = "<group>"; };
 		FB25462C1BDA3E65066516DC /* ImmersiveReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImmersiveReaderView.swift; sourceTree = "<group>"; };
+		FB3BCC696129B7DB17D317D3 /* TrackingBindSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingBindSheet.swift; sourceTree = "<group>"; };
+		FEB03D112AA27073C33D8A78 /* TrackingSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingSyncService.swift; sourceTree = "<group>"; };
 		FF50FA85B0E00D631A0F5F62 /* MetadataScraperService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataScraperService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -200,6 +210,7 @@
 				D552A9C9610147E9F87EA9DB /* MetadataParser */,
 				ED53D429D3A6002EB54E3958 /* Remote */,
 				731ABB2BC68C7F62B34E96B3 /* SuperResolution */,
+				8E7E74E831BB051EC802F4EC /* Tracking */,
 				D08217F9077B213DF0E04955 /* WiFiTransfer */,
 			);
 			path = Services;
@@ -298,6 +309,15 @@
 			path = Features;
 			sourceTree = "<group>";
 		};
+		8E7E74E831BB051EC802F4EC /* Tracking */ = {
+			isa = PBXGroup;
+			children = (
+				838DC256E89D33E1D5260899 /* TrackingAuthService.swift */,
+				FEB03D112AA27073C33D8A78 /* TrackingSyncService.swift */,
+			);
+			path = Tracking;
+			sourceTree = "<group>";
+		};
 		9B0E573FE3EF996F4BD18114 /* Components */ = {
 			isa = PBXGroup;
 			children = (
@@ -312,6 +332,7 @@
 			children = (
 				53FA3DBA9E013197B61C4889 /* ReadingStatsView.swift */,
 				CE3A98D271A9255CAF335033 /* SettingsView.swift */,
+				5F70978FDB116EA3B6447CBB /* TrackingSettingsView.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -333,6 +354,7 @@
 				141CDEF5E25ADC1EDF0A215A /* ReadingSessionLog.swift */,
 				F3E5A4F814E35D12E62C21A9 /* RemoteSource.swift */,
 				69C1DB69034D8449D6F706BB /* SmartCollection.swift */,
+				274C7D19427BF12AFEBE53EA /* TrackingBinding.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -359,6 +381,7 @@
 			children = (
 				A0C54A46E264A41E52F0FBF9 /* ComicDetailView.swift */,
 				C8A9F3C2C76E5921CB428A48 /* MetadataMatchSheet.swift */,
+				FB3BCC696129B7DB17D317D3 /* TrackingBindSheet.swift */,
 			);
 			path = ComicDetail;
 			sourceTree = "<group>";
@@ -543,6 +566,11 @@
 				DAB674AF4BA2D1BEB593BB8A /* SuperResolutionPipeline.swift in Sources */,
 				F87FBEC1F503FBB38FC5D8B2 /* TapZoneResolver.swift in Sources */,
 				46DFD841D4F02F1333CC14B4 /* ThemeTokens.swift in Sources */,
+				9950A78BB9F1D72670385E51 /* TrackingAuthService.swift in Sources */,
+				AD4A6C8841DAEFEC2123FDB2 /* TrackingBindSheet.swift in Sources */,
+				46AE902B2229088AE40AFDBA /* TrackingBinding.swift in Sources */,
+				BCE379D4A527FEE787E9B023 /* TrackingSettingsView.swift in Sources */,
+				026ED0D96AC0EA3AD45E4A2F /* TrackingSyncService.swift in Sources */,
 				B8A6934C32FF4957722515C5 /* WebDAVClient.swift in Sources */,
 				18F1CE99D05F1712331A36C3 /* WebtoonTileSlicer.swift in Sources */,
 				9936B3B13E1600E771DD679D /* WiFiTransferServer.swift in Sources */,

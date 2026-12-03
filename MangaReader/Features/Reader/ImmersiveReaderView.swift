@@ -281,6 +281,7 @@ struct ImmersiveReaderView: View {
             aiEnhanceTask?.cancel()
             syncKavitaProgressImmediately(page: volume.currentPage)
             recordReadingSessionIfAllowed()
+            syncThirdPartyTrackingOnExit()
         }
         .onChange(of: settings.keepScreenAwake) { _, awake in
             applyKeepScreenAwake(awake)
@@ -1522,6 +1523,36 @@ struct ImmersiveReaderView: View {
         )
         modelContext.insert(log)
         try? modelContext.save()
+    }
+
+    /// 退出阅读器时异步上报第三方追踪进度（无痕模式与隐私书架强制零请求，断网自动入队，SPEC v1.2 §3.1）
+    private func syncThirdPartyTrackingOnExit() {
+        guard let series = volume.series else { return }
+        guard !TrackingSyncService.shouldBlockTracking(
+            incognitoMode: settings.incognitoMode,
+            isPrivateVault: series.isPrivateVault
+        ) else {
+            return
+        }
+        let seriesID = series.id
+        let allBindings = (try? modelContext.fetch(FetchDescriptor<TrackingBinding>())) ?? []
+        let targets = allBindings.filter { $0.series?.id == seriesID }
+        guard !targets.isEmpty else { return }
+
+        let progress = TrackingSyncService.computeLocalProgress(for: series)
+        let snapshots = targets.map { ($0.providerEnum, $0.remoteSubjectID) }
+        Task.detached(priority: .utility) {
+            for (provider, subjectID) in snapshots {
+                _ = await TrackingSyncService.shared.syncBinding(
+                    provider: provider,
+                    subjectID: subjectID,
+                    localProgress: progress.completedVolumeCount,
+                    isCompleted: progress.isFullyCompleted,
+                    incognitoMode: false,
+                    isPrivateVault: false
+                )
+            }
+        }
     }
 
     private func applyKeepScreenAwake(_ awake: Bool) {

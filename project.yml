@@ -56,7 +56,11 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UIFileSharingEnabled: true
         NSFaceIDUsageDescription: "用于保护您的隐私书架，仅在本地通过 Face ID 解锁，不上传任何生物特征数据。"
-        NSLocalNetworkUsageDescription: "用于连接局域网内的家庭 NAS（SMB / WebDAV / Komga）以及开启 Wi-Fi 网页端传书服务。"
+        NSLocalNetworkUsageDescription: "用于连接局域网内的家庭 NAS（SMB / WebDAV / OPDS / Kavita）以及开启 Wi-Fi 网页端传书服务。"
+        CFBundleURLTypes:
+          - CFBundleURLName: com.ppwstack.mangareader.oauth
+            CFBundleURLSchemes:
+              - mangareader
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ppwstack.mangareader
