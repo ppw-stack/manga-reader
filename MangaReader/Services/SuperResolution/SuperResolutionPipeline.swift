@@ -140,11 +140,22 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
             return image
         }
 
+        // 若已加载固定尺寸 MLMultiArray 模型（如 256×256 Real-ESRGAN），自适应缩小分块尺寸避免细节下采样损失
+        let effectiveTileSize: Int
+        let effectiveOverlap: Int
+        if let preferred = preferredTileDimensionForLoadedModel() {
+            effectiveOverlap = min(overlap, max(8, preferred / 16))
+            effectiveTileSize = max(64, preferred - effectiveOverlap * 2)
+        } else {
+            effectiveTileSize = tileSize
+            effectiveOverlap = overlap
+        }
+
         let tiles = TileGridPlanner.planTiles(
             imageWidth: image.width,
             imageHeight: image.height,
-            tileSize: tileSize,
-            overlap: overlap
+            tileSize: effectiveTileSize,
+            overlap: effectiveOverlap
         )
 
         for tile in tiles {
@@ -189,7 +200,7 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         lock.lock()
         let activeModel = model
         lock.unlock()
-        if let activeModel, let mlOutput = runCoreMLInference(on: tile, using: activeModel) {
+        if let activeModel, let mlOutput = runCoreMLInference(on: tile, using: activeModel, targetScaleFactor: scaleFactor) {
             return mlOutput
         }
 
@@ -237,18 +248,202 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         return ciContext.createCGImage(ciImage, from: targetRect) ?? tile
     }
 
-    private func runCoreMLInference(on tile: CGImage, using mlModel: MLModel) -> CGImage? {
-        guard let inputDesc = mlModel.modelDescription.inputDescriptionsByName.first(where: { $0.value.type == .image }),
-              let outputDesc = mlModel.modelDescription.outputDescriptionsByName.first(where: { $0.value.type == .image }) else {
+    private func preferredTileDimensionForLoadedModel() -> Int? {
+        lock.lock()
+        let activeModel = model
+        lock.unlock()
+        guard let activeModel,
+              let inputDesc = activeModel.modelDescription.inputDescriptionsByName.values.first(where: { $0.type == .multiArray }),
+              let shape = inputDesc.multiArrayConstraint?.shape,
+              shape.count == 4 else {
             return nil
         }
-        guard let inputFeature = try? MLFeatureValue(cgImage: tile, constraint: inputDesc.value.imageConstraint!),
-              let provider = try? MLDictionaryFeatureProvider(dictionary: [inputDesc.key: inputFeature]),
-              let result = try? mlModel.prediction(from: provider),
-              let pixelBuffer = result.featureValue(for: outputDesc.key)?.imageBufferValue else {
+        let h = shape[2].intValue
+        let w = shape[3].intValue
+        let dim = min(h, w)
+        return dim >= 64 ? dim : nil
+    }
+
+    private func runCoreMLInference(on tile: CGImage, using mlModel: MLModel, targetScaleFactor: Int) -> CGImage? {
+        let targetW = max(1, tile.width * targetScaleFactor)
+        let targetH = max(1, tile.height * targetScaleFactor)
+
+        // 路径 A：CVPixelBuffer (.image) 模型
+        if let inputDesc = mlModel.modelDescription.inputDescriptionsByName.first(where: { $0.value.type == .image }),
+           let outputDesc = mlModel.modelDescription.outputDescriptionsByName.first(where: { $0.value.type == .image }),
+           let constraint = inputDesc.value.imageConstraint,
+           let inputFeature = try? MLFeatureValue(cgImage: tile, constraint: constraint),
+           let provider = try? MLDictionaryFeatureProvider(dictionary: [inputDesc.key: inputFeature]),
+           let result = try? mlModel.prediction(from: provider),
+           let pixelBuffer = result.featureValue(for: outputDesc.key)?.imageBufferValue {
+            let outCI = CIImage(cvPixelBuffer: pixelBuffer)
+            if let rawOut = ciContext.createCGImage(outCI, from: outCI.extent) {
+                return resizeCGImage(rawOut, toWidth: targetW, height: targetH)
+            }
+        }
+
+        // 路径 B：MLMultiArray (1, 3, H, W) Float16 / Float32 模型（如 Real-ESRGAN / MangaJPEGLQ）
+        if let inputDesc = mlModel.modelDescription.inputDescriptionsByName.first(where: { $0.value.type == .multiArray }),
+           let outputDesc = mlModel.modelDescription.outputDescriptionsByName.first(where: { $0.value.type == .multiArray }),
+           let constraint = inputDesc.value.multiArrayConstraint,
+           constraint.shape.count == 4 {
+            let inH = constraint.shape[2].intValue
+            let inW = constraint.shape[3].intValue
+            guard inH > 0, inW > 0,
+                  let inputArray = Self.makeNCHWMultiArray(from: tile, width: inW, height: inH, dataType: constraint.dataType),
+                  let provider = try? MLDictionaryFeatureProvider(dictionary: [inputDesc.key: MLFeatureValue(multiArray: inputArray)]),
+                  let result = try? mlModel.prediction(from: provider),
+                  let outputArray = result.featureValue(for: outputDesc.key)?.multiArrayValue,
+                  let rawOut = Self.makeCGImage(fromNCHW: outputArray) else {
+                return nil
+            }
+            return resizeCGImage(rawOut, toWidth: targetW, height: targetH)
+        }
+
+        return nil
+    }
+
+    private func resizeCGImage(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
+        if image.width == width && image.height == height { return image }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return image
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage() ?? image
+    }
+
+    /// 将 CGImage 转为 NCHW [1, 3, H, W] 归一化 [0, 1] 的 MLMultiArray（支持 Float16 / Float32）
+    public static func makeNCHWMultiArray(
+        from image: CGImage,
+        width: Int,
+        height: Int,
+        dataType: MLMultiArrayDataType
+    ) -> MLMultiArray? {
+        let bytesPerRow = width * 4
+        var rgba = [UInt8](repeating: 0, count: height * bytesPerRow)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &rgba,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
             return nil
         }
-        let outCI = CIImage(cvPixelBuffer: pixelBuffer)
-        return ciContext.createCGImage(outCI, from: outCI.extent)
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        guard let array = try? MLMultiArray(
+            shape: [1, 3, NSNumber(value: height), NSNumber(value: width)],
+            dataType: dataType
+        ) else {
+            return nil
+        }
+
+        let planeSize = width * height
+        let inv255: Float = 1.0 / 255.0
+
+        switch dataType {
+        case .float32:
+            let ptr = array.dataPointer.assumingMemoryBound(to: Float.self)
+            for idx in 0..<planeSize {
+                let p = idx * 4
+                ptr[idx] = Float(rgba[p]) * inv255
+                ptr[planeSize + idx] = Float(rgba[p + 1]) * inv255
+                ptr[planeSize * 2 + idx] = Float(rgba[p + 2]) * inv255
+            }
+        #if arch(arm64)
+        case .float16:
+            let ptr = array.dataPointer.assumingMemoryBound(to: Float16.self)
+            for idx in 0..<planeSize {
+                let p = idx * 4
+                ptr[idx] = Float16(Float(rgba[p]) * inv255)
+                ptr[planeSize + idx] = Float16(Float(rgba[p + 1]) * inv255)
+                ptr[planeSize * 2 + idx] = Float16(Float(rgba[p + 2]) * inv255)
+            }
+        #endif
+        default:
+            for idx in 0..<planeSize {
+                let p = idx * 4
+                array[idx] = NSNumber(value: Float(rgba[p]) * inv255)
+                array[planeSize + idx] = NSNumber(value: Float(rgba[p + 1]) * inv255)
+                array[planeSize * 2 + idx] = NSNumber(value: Float(rgba[p + 2]) * inv255)
+            }
+        }
+        return array
+    }
+
+    /// 将 NCHW [1, 3, H, W] 归一化 [0, 1] 的 MLMultiArray 还原为 CGImage
+    public static func makeCGImage(fromNCHW array: MLMultiArray) -> CGImage? {
+        guard array.shape.count == 4, array.shape[1].intValue >= 3 else { return nil }
+        let height = array.shape[2].intValue
+        let width = array.shape[3].intValue
+        guard width > 0, height > 0 else { return nil }
+
+        let planeSize = width * height
+        var rgba = [UInt8](repeating: 255, count: planeSize * 4)
+
+        @inline(__always)
+        func toByte(_ v: Float) -> UInt8 {
+            let clamped = min(max(v, 0.0), 1.0)
+            return UInt8((clamped * 255.0 + 0.5))
+        }
+
+        switch array.dataType {
+        case .float32:
+            let ptr = array.dataPointer.assumingMemoryBound(to: Float.self)
+            for idx in 0..<planeSize {
+                let p = idx * 4
+                rgba[p] = toByte(ptr[idx])
+                rgba[p + 1] = toByte(ptr[planeSize + idx])
+                rgba[p + 2] = toByte(ptr[planeSize * 2 + idx])
+            }
+        #if arch(arm64)
+        case .float16:
+            let ptr = array.dataPointer.assumingMemoryBound(to: Float16.self)
+            for idx in 0..<planeSize {
+                let p = idx * 4
+                rgba[p] = toByte(Float(ptr[idx]))
+                rgba[p + 1] = toByte(Float(ptr[planeSize + idx]))
+                rgba[p + 2] = toByte(Float(ptr[planeSize * 2 + idx]))
+            }
+        #endif
+        default:
+            for idx in 0..<planeSize {
+                let p = idx * 4
+                rgba[p] = toByte(array[idx].floatValue)
+                rgba[p + 1] = toByte(array[planeSize + idx].floatValue)
+                rgba[p + 2] = toByte(array[planeSize * 2 + idx].floatValue)
+            }
+        }
+
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
     }
 }

@@ -412,36 +412,86 @@ struct AISuperResSettingsView: View {
     @State private var showModelImporter = false
     @State private var statusMessage: String?
 
+    private var customInstalledModelIDs: [String] {
+        let presetIDs = Set(AIModelPreset.catalog.map(\.id))
+        return modelManager.installedModelIDs.filter { !presetIDs.contains($0) }.sorted()
+    }
+
     var body: some View {
         Form {
             Section("当前推理后端") {
                 HStack {
-                    Text("引擎状态")
+                    Text("生效引擎")
                     Spacer()
                     PillBadge(
-                        text: modelManager.status.badgeText,
+                        text: modelManager.activeModelDisplayName,
                         foreground: modelManager.isModelInstalled ? ThemeTokens.readerAccentAI : ThemeTokens.accentPrimary,
                         background: (modelManager.isModelInstalled ? ThemeTokens.readerAccentAI : ThemeTokens.accentPrimary).opacity(0.12)
                     )
                 }
-                LabeledContent("推理策略", value: "512×512 分块 · Neural Engine 优先")
-                LabeledContent("离线可用", value: "100% 本地推理 · 零云端 API 费用")
+                LabeledContent("运行模式", value: modelManager.isModelInstalled ? "Core ML · Neural Engine 优先" : "轻量 Core Image 保网点增强")
+                Picker("下载节点", selection: $modelManager.selectedMirror) {
+                    ForEach(AIModelMirror.allCases) { mirror in
+                        Text(mirror.displayName).tag(mirror)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
 
-            Section("Real-CUGAN / Waifu2x 模型管理") {
+            Section {
+                ForEach(AIModelPreset.catalog) { preset in
+                    modelPresetRow(preset)
+                }
+            } header: {
+                Text("在线模型库（一键下载与端侧编译）")
+            } footer: {
+                Text("下载完成后会自动解压并在本地编译为 Core ML 格式，离线可用，无任何云端调用费用。")
+            }
+
+            if !customInstalledModelIDs.isEmpty {
+                Section("已导入的自定义模型") {
+                    ForEach(customInstalledModelIDs, id: \.self) { id in
+                        let isActive = modelManager.activeModelID == id
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(id)
+                                    .font(.system(size: 14, weight: .semibold))
+                                Text(StorageBreakdown.format(modelManager.installedSizeBytes(for: id)))
+                                    .font(.caption)
+                                    .foregroundStyle(ThemeTokens.textSecondary)
+                            }
+                            Spacer()
+                            if isActive {
+                                Label("使用中", systemImage: "checkmark.circle.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(ThemeTokens.statusSuccess)
+                            } else {
+                                Button("启用") {
+                                    modelManager.selectActiveModel(id: id)
+                                    statusMessage = "已切换至自定义模型：\(id)"
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            Button(role: .destructive) {
+                                try? modelManager.removeModel(id: id)
+                                statusMessage = "已删除模型：\(id)"
+                            } label: {
+                                Image(systemName: "trash")
+                                    .foregroundStyle(.red)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.leading, 6)
+                        }
+                    }
+                }
+            }
+
+            Section("手动导入") {
                 Button {
                     showModelImporter = true
                 } label: {
-                    Label("从「文件」导入 .mlpackage / .mlmodelc", systemImage: "square.and.arrow.down")
-                }
-
-                if modelManager.isModelInstalled {
-                    Button(role: .destructive) {
-                        try? modelManager.removeInstalledModel()
-                        statusMessage = "已移除本地 Core ML 模型，回退为轻量保网点增强引擎。"
-                    } label: {
-                        Label("删除已安装模型并释放空间", systemImage: "trash")
-                    }
+                    Label("从「文件」导入 .mlpackage / .mlmodelc / .zip", systemImage: "square.and.arrow.down")
                 }
 
                 if let statusMessage {
@@ -453,6 +503,9 @@ struct AISuperResSettingsView: View {
         }
         .navigationTitle("端侧 AI 超分引擎")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            modelManager.refreshStatus()
+        }
         .fileImporter(
             isPresented: $showModelImporter,
             allowedContentTypes: [.item],
@@ -479,5 +532,114 @@ struct AISuperResSettingsView: View {
                 statusMessage = error.localizedDescription
             }
         }
+    }
+
+    @ViewBuilder
+    private func modelPresetRow(_ preset: AIModelPreset) -> some View {
+        let isInstalled = modelManager.installedModelIDs.contains(preset.id)
+        let isActive = modelManager.activeModelID == preset.id
+        let stage = modelManager.downloadStages[preset.id]
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(preset.displayName)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(ThemeTokens.textPrimary)
+                        PillBadge(
+                            text: preset.badge,
+                            foreground: ThemeTokens.readerAccentAI,
+                            background: ThemeTokens.readerAccentAI.opacity(0.12)
+                        )
+                    }
+                    Text(preset.subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                    Text(isInstalled
+                         ? "已安装 · \(StorageBreakdown.format(modelManager.installedSizeBytes(for: preset.id)))"
+                         : "约 \(preset.formattedSize)")
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeTokens.textMuted)
+                }
+
+                Spacer(minLength: 8)
+
+                if stage != nil {
+                    Button("取消", role: .destructive) {
+                        modelManager.cancelDownload(modelID: preset.id)
+                        statusMessage = "已取消下载 \(preset.displayName)"
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                } else if isInstalled {
+                    HStack(spacing: 8) {
+                        if isActive {
+                            Label("使用中", systemImage: "checkmark.circle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(ThemeTokens.statusSuccess)
+                        } else {
+                            Button("启用") {
+                                modelManager.selectActiveModel(id: preset.id)
+                                statusMessage = "已切换为：\(preset.displayName)"
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        Button(role: .destructive) {
+                            try? modelManager.removeModel(id: preset.id)
+                            statusMessage = "已移除模型：\(preset.displayName)"
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.red)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    Button("下载") {
+                        statusMessage = nil
+                        modelManager.downloadAndInstall(preset: preset) { result in
+                            switch result {
+                            case .success:
+                                statusMessage = "\(preset.displayName) 安装成功，已自动启用。"
+                            case .failure(let err):
+                                statusMessage = "\(preset.displayName) 下载失败：\(err.localizedDescription)"
+                            }
+                        }
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .buttonStyle(.borderedProminent)
+                    .tint(ThemeTokens.accentPrimary)
+                    .controlSize(.small)
+                }
+            }
+
+            if let stage {
+                switch stage {
+                case .downloading(let progress):
+                    VStack(alignment: .leading, spacing: 4) {
+                        ProgressView(value: progress)
+                            .tint(ThemeTokens.accentPrimary)
+                        Text("正在下载 \(Int((progress * 100).rounded()))%...")
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(ThemeTokens.textSecondary)
+                    }
+                case .compiling:
+                    HStack(spacing: 6) {
+                        ProgressView().scaleEffect(0.75)
+                        Text("正在解压并编译 Core ML 模型...")
+                            .font(.caption2)
+                            .foregroundStyle(ThemeTokens.readerAccentAI)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

@@ -89,4 +89,56 @@ final class Phase3ServicesTests: XCTestCase {
         XCTAssertEqual(TapZoneResolver.resolve(normalizedPoint: CGPoint(x: 0.5, y: 0.9), preset: .verticalWebtoon, direction: .webtoon), .nextPage)
         XCTAssertEqual(TapZoneResolver.resolve(normalizedPoint: CGPoint(x: 0.5, y: 0.1), preset: .verticalWebtoon, direction: .webtoon), .previousPage)
     }
+
+    // MARK: - 6. 在线 AI 模型目录与 MLMultiArray RGB 往返转换
+
+    func testAIModelPresetURLsZipExtractionAndMultiArrayRoundTrip() throws {
+        let preset = try XCTUnwrap(AIModelPreset.catalog.first)
+        XCTAssertEqual(
+            preset.downloadURL(mirror: .hfMirror)?.absoluteString,
+            "https://hf-mirror.com/VincentGOURBIN/RealESRGAN-CoreML/resolve/main/ESRGAN-MangaJPEGLQ.mlpackage.zip"
+        )
+        XCTAssertEqual(
+            preset.downloadURL(mirror: .huggingFace)?.absoluteString,
+            "https://huggingface.co/VincentGOURBIN/RealESRGAN-CoreML/resolve/main/ESRGAN-MangaJPEGLQ.mlpackage.zip"
+        )
+
+        let tempRoot = FileManager.default.temporaryDirectory.appendingPathComponent("ai_zip_test_\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let zipURL = tempRoot.appendingPathComponent("sample.mlpackage.zip")
+        try ZipArchiveWriter.writeStoreArchive(
+            entries: [
+                ZipArchiveWriter.InputEntry(name: "Sample.mlpackage/Manifest.json", data: Data("{\"itemInfoEntries\":{}}".utf8))
+            ],
+            to: zipURL
+        )
+        let extractDir = tempRoot.appendingPathComponent("extracted")
+        try ModelDownloadManager.extractZipArchive(at: zipURL, to: extractDir)
+        let located = ModelDownloadManager.locateModelArtifact(in: extractDir)
+        XCTAssertEqual(located?.lastPathComponent, "Sample.mlpackage")
+
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 16,
+            height: 16,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.setFillColor(red: 0.4, green: 0.6, blue: 0.8, alpha: 1.0)
+        ctx.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        let src = try XCTUnwrap(ctx.makeImage())
+
+        let array = try XCTUnwrap(
+            SuperResolutionPipeline.makeNCHWMultiArray(from: src, width: 16, height: 16, dataType: .float32)
+        )
+        XCTAssertEqual(array.shape.map(\.intValue), [1, 3, 16, 16])
+        let restored = try XCTUnwrap(SuperResolutionPipeline.makeCGImage(fromNCHW: array))
+        XCTAssertEqual(restored.width, 16)
+        XCTAssertEqual(restored.height, 16)
+    }
 }
