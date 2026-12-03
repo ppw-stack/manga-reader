@@ -354,7 +354,7 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         return ctx.makeImage() ?? image
     }
 
-    /// 将 CGImage 转为 NCHW [1, 3, H, W] 归一化 [0, 1] 的 MLMultiArray（支持 Float16 / Float32）
+    /// 将 CGImage 转为 NCHW [1, 3, H, W] 归一化 [0, 1] 的 MLMultiArray（支持 Float16 / Float32，严格遵循 strides 与安全内存生命周期）
     public static func makeNCHWMultiArray(
         from image: CGImage,
         width: Int,
@@ -364,19 +364,25 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         let bytesPerRow = width * 4
         var rgba = [UInt8](repeating: 0, count: height * bytesPerRow)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: &rgba,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: bytesPerRow,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return nil
+
+        let drewOK: Bool = rgba.withUnsafeMutableBytes { rawBuf in
+            guard let basePtr = rawBuf.baseAddress,
+                  let ctx = CGContext(
+                      data: basePtr,
+                      width: width,
+                      height: height,
+                      bitsPerComponent: 8,
+                      bytesPerRow: bytesPerRow,
+                      space: colorSpace,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  ) else {
+                return false
+            }
+            ctx.interpolationQuality = .high
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
         }
-        ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard drewOK else { return nil }
 
         guard let array = try? MLMultiArray(
             shape: [1, 3, NSNumber(value: height), NSNumber(value: width)],
@@ -385,80 +391,119 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
             return nil
         }
 
-        let planeSize = width * height
         let inv255: Float = 1.0 / 255.0
+        array.withUnsafeMutableBytes { rawPtr, strides in
+            let sC = strides[1]
+            let sH = strides[2]
+            let sW = strides[3]
 
-        switch dataType {
-        case .float32:
-            let ptr = array.dataPointer.assumingMemoryBound(to: Float.self)
-            for idx in 0..<planeSize {
-                let p = idx * 4
-                ptr[idx] = Float(rgba[p]) * inv255
-                ptr[planeSize + idx] = Float(rgba[p + 1]) * inv255
-                ptr[planeSize * 2 + idx] = Float(rgba[p + 2]) * inv255
-            }
-        #if arch(arm64)
-        case .float16:
-            let ptr = array.dataPointer.assumingMemoryBound(to: Float16.self)
-            for idx in 0..<planeSize {
-                let p = idx * 4
-                ptr[idx] = Float16(Float(rgba[p]) * inv255)
-                ptr[planeSize + idx] = Float16(Float(rgba[p + 1]) * inv255)
-                ptr[planeSize * 2 + idx] = Float16(Float(rgba[p + 2]) * inv255)
-            }
-        #endif
-        default:
-            for idx in 0..<planeSize {
-                let p = idx * 4
-                array[idx] = NSNumber(value: Float(rgba[p]) * inv255)
-                array[planeSize + idx] = NSNumber(value: Float(rgba[p + 1]) * inv255)
-                array[planeSize * 2 + idx] = NSNumber(value: Float(rgba[p + 2]) * inv255)
+            switch dataType {
+            case .float32:
+                let ptr = rawPtr.bindMemory(to: Float.self)
+                for y in 0..<height {
+                    let rowBase = y * sH
+                    let rgbaRow = y * width * 4
+                    for x in 0..<width {
+                        let p = rgbaRow + x * 4
+                        let col = rowBase + x * sW
+                        ptr[col] = Float(rgba[p]) * inv255
+                        ptr[sC + col] = Float(rgba[p + 1]) * inv255
+                        ptr[sC * 2 + col] = Float(rgba[p + 2]) * inv255
+                    }
+                }
+            #if arch(arm64)
+            case .float16:
+                let ptr = rawPtr.bindMemory(to: Float16.self)
+                for y in 0..<height {
+                    let rowBase = y * sH
+                    let rgbaRow = y * width * 4
+                    for x in 0..<width {
+                        let p = rgbaRow + x * 4
+                        let col = rowBase + x * sW
+                        ptr[col] = Float16(Float(rgba[p]) * inv255)
+                        ptr[sC + col] = Float16(Float(rgba[p + 1]) * inv255)
+                        ptr[sC * 2 + col] = Float16(Float(rgba[p + 2]) * inv255)
+                    }
+                }
+            #endif
+            default:
+                for y in 0..<height {
+                    let rowBase = y * sH
+                    let rgbaRow = y * width * 4
+                    for x in 0..<width {
+                        let p = rgbaRow + x * 4
+                        let col = rowBase + x * sW
+                        array[col] = NSNumber(value: Float(rgba[p]) * inv255)
+                        array[sC + col] = NSNumber(value: Float(rgba[p + 1]) * inv255)
+                        array[sC * 2 + col] = NSNumber(value: Float(rgba[p + 2]) * inv255)
+                    }
+                }
             }
         }
         return array
     }
 
-    /// 将 NCHW [1, 3, H, W] 归一化 [0, 1] 的 MLMultiArray 还原为 CGImage
+    /// 将 NCHW [1, 3, H, W] 归一化 [0, 1] 的 MLMultiArray 还原为 CGImage（安全读取 IOSurface 同步内存与 strides）
     public static func makeCGImage(fromNCHW array: MLMultiArray) -> CGImage? {
         guard array.shape.count == 4, array.shape[1].intValue >= 3 else { return nil }
         let height = array.shape[2].intValue
         let width = array.shape[3].intValue
         guard width > 0, height > 0 else { return nil }
 
-        let planeSize = width * height
-        var rgba = [UInt8](repeating: 255, count: planeSize * 4)
+        let sC = array.strides[1].intValue
+        let sH = array.strides[2].intValue
+        let sW = array.strides[3].intValue
+        var rgba = [UInt8](repeating: 255, count: width * height * 4)
 
         @inline(__always)
         func toByte(_ v: Float) -> UInt8 {
+            guard v.isFinite else { return 0 }
             let clamped = min(max(v, 0.0), 1.0)
             return UInt8((clamped * 255.0 + 0.5))
         }
 
-        switch array.dataType {
-        case .float32:
-            let ptr = array.dataPointer.assumingMemoryBound(to: Float.self)
-            for idx in 0..<planeSize {
-                let p = idx * 4
-                rgba[p] = toByte(ptr[idx])
-                rgba[p + 1] = toByte(ptr[planeSize + idx])
-                rgba[p + 2] = toByte(ptr[planeSize * 2 + idx])
-            }
-        #if arch(arm64)
-        case .float16:
-            let ptr = array.dataPointer.assumingMemoryBound(to: Float16.self)
-            for idx in 0..<planeSize {
-                let p = idx * 4
-                rgba[p] = toByte(Float(ptr[idx]))
-                rgba[p + 1] = toByte(Float(ptr[planeSize + idx]))
-                rgba[p + 2] = toByte(Float(ptr[planeSize * 2 + idx]))
-            }
-        #endif
-        default:
-            for idx in 0..<planeSize {
-                let p = idx * 4
-                rgba[p] = toByte(array[idx].floatValue)
-                rgba[p + 1] = toByte(array[planeSize + idx].floatValue)
-                rgba[p + 2] = toByte(array[planeSize * 2 + idx].floatValue)
+        array.withUnsafeBytes { rawPtr in
+            switch array.dataType {
+            case .float32:
+                let ptr = rawPtr.bindMemory(to: Float.self)
+                for y in 0..<height {
+                    let rowBase = y * sH
+                    let rgbaRow = y * width * 4
+                    for x in 0..<width {
+                        let p = rgbaRow + x * 4
+                        let col = rowBase + x * sW
+                        rgba[p] = toByte(ptr[col])
+                        rgba[p + 1] = toByte(ptr[sC + col])
+                        rgba[p + 2] = toByte(ptr[sC * 2 + col])
+                    }
+                }
+            #if arch(arm64)
+            case .float16:
+                let ptr = rawPtr.bindMemory(to: Float16.self)
+                for y in 0..<height {
+                    let rowBase = y * sH
+                    let rgbaRow = y * width * 4
+                    for x in 0..<width {
+                        let p = rgbaRow + x * 4
+                        let col = rowBase + x * sW
+                        rgba[p] = toByte(Float(ptr[col]))
+                        rgba[p + 1] = toByte(Float(ptr[sC + col]))
+                        rgba[p + 2] = toByte(Float(ptr[sC * 2 + col]))
+                    }
+                }
+            #endif
+            default:
+                for y in 0..<height {
+                    let rowBase = y * sH
+                    let rgbaRow = y * width * 4
+                    for x in 0..<width {
+                        let p = rgbaRow + x * 4
+                        let col = rowBase + x * sW
+                        rgba[p] = toByte(array[col].floatValue)
+                        rgba[p + 1] = toByte(array[sC + col].floatValue)
+                        rgba[p + 2] = toByte(array[sC * 2 + col].floatValue)
+                    }
+                }
             }
         }
 
