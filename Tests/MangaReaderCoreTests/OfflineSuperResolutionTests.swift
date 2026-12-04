@@ -168,4 +168,80 @@ final class OfflineSuperResolutionTests: XCTestCase {
             .filter { $0.pathExtension == "part" }
         XCTAssertTrue(leftovers.isEmpty)
     }
+
+    func testCoreMLStrengthBlendProducesExpectedAlphaMix() throws {
+        XCTAssertEqual(SuperResolutionPipeline.coreMLBlendAlpha(for: .light), 0.45, accuracy: 0.001)
+        XCTAssertEqual(SuperResolutionPipeline.coreMLBlendAlpha(for: .standard), 0.75, accuracy: 0.001)
+        XCTAssertEqual(SuperResolutionPipeline.coreMLBlendAlpha(for: .strong), 1.0, accuracy: 0.001)
+
+        let origData = try makeTestPNGData(width: 8, height: 8, r: 0, g: 0, b: 0)
+        let enhData = try makeTestPNGData(width: 16, height: 16, r: 200, g: 100, b: 0)
+        let orig = try XCTUnwrap(ImageIODecoder.downsample(data: origData, maxPixelSize: 64))
+        let enh = try XCTUnwrap(ImageIODecoder.downsample(data: enhData, maxPixelSize: 64))
+
+        func sampleFirstPixelRGB(_ img: CGImage) -> (Int, Int, Int) {
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let ctx = CGContext(
+                data: &pixel,
+                width: 1,
+                height: 1,
+                bitsPerComponent: 8,
+                bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )!
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return (Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
+        }
+
+        let lightOut = SuperResolutionPipeline.blend(enhanced: enh, withOriginal: orig, alpha: 0.45)
+        XCTAssertEqual(lightOut.width, 16)
+        XCTAssertEqual(lightOut.height, 16)
+        let (lr, lg, _) = sampleFirstPixelRGB(lightOut)
+        XCTAssertEqual(lr, 90, accuracy: 4)
+        XCTAssertEqual(lg, 45, accuracy: 4)
+
+        let stdOut = SuperResolutionPipeline.blend(enhanced: enh, withOriginal: orig, alpha: 0.75)
+        let (sr, sg, _) = sampleFirstPixelRGB(stdOut)
+        XCTAssertEqual(sr, 150, accuracy: 4)
+        XCTAssertEqual(sg, 75, accuracy: 4)
+
+        let strongOut = SuperResolutionPipeline.blend(enhanced: enh, withOriginal: orig, alpha: 1.0)
+        let (strR, strG, _) = sampleFirstPixelRGB(strongOut)
+        XCTAssertEqual(strR, 200, accuracy: 2)
+        XCTAssertEqual(strG, 100, accuracy: 2)
+    }
+
+    func testPageColorClassifierDistinguishesGrayscaleYellowedScanAndColor() throws {
+        // 1. 纯黑白漫画页 -> grayscale
+        let bwData = try makeTestPNGData(width: 64, height: 64, r: 128, g: 128, b: 128)
+        let bwImg = try XCTUnwrap(ImageIODecoder.downsample(data: bwData, maxPixelSize: 64))
+        XCTAssertEqual(PageColorClassifier.classify(bwImg), .grayscale)
+
+        // 2. 轻度泛黄老扫图（R=242, G=236, B=227, chroma=15 <= 18）-> grayscale
+        let scanData = try makeTestPNGData(width: 64, height: 64, r: 242, g: 236, b: 227)
+        let scanImg = try XCTUnwrap(ImageIODecoder.downsample(data: scanData, maxPixelSize: 64))
+        XCTAssertEqual(PageColorClassifier.classify(scanImg), .grayscale)
+
+        // 3. 彩色插页 -> color
+        let colorData = try makeTestPNGData(width: 64, height: 64, r: 220, g: 80, b: 140)
+        let colorImg = try XCTUnwrap(ImageIODecoder.downsample(data: colorData, maxPixelSize: 64))
+        XCTAssertEqual(PageColorClassifier.classify(colorImg), .color)
+    }
+
+    func testNewOnlineModelCatalogCoversBWAndColorWithHuggingFaceMirror() {
+        let catalog = AIModelPreset.catalog
+        XCTAssertEqual(catalog.count, 6)
+        XCTAssertTrue(catalog.contains(where: { $0.id == "MangaJaNai-V1-2x-1600p" && $0.category == .bwManga }))
+        XCTAssertTrue(catalog.contains(where: { $0.id == "IllustrationJaNai-V3-2x-FDAT-M" && $0.category == .colorIllustration }))
+        XCTAssertTrue(catalog.contains(where: { $0.id == "Waifu2x-SwinUNet-ArtScan-4x" && $0.category == .bwManga }))
+        XCTAssertTrue(catalog.contains(where: { $0.id == "Waifu2x-SwinUNet-Art-2x" && $0.category == .colorIllustration }))
+        for preset in catalog {
+            XCTAssertEqual(preset.repoPath, "22ppw/manga-reader-coreml-models")
+            XCTAssertEqual(
+                preset.downloadURL(mirror: .hfMirror)?.absoluteString,
+                "https://hf-mirror.com/22ppw/manga-reader-coreml-models/resolve/main/\(preset.fileName)"
+            )
+        }
+    }
 }

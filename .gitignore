@@ -60,3 +60,5 @@ fastlane/test_output
 .env.local
 .env.ota
 dist-ota/
+.venv-coreml/
+dist-coreml-models/

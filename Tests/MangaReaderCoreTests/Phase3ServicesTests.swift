@@ -96,11 +96,11 @@ final class Phase3ServicesTests: XCTestCase {
         let preset = try XCTUnwrap(AIModelPreset.catalog.first)
         XCTAssertEqual(
             preset.downloadURL(mirror: .hfMirror)?.absoluteString,
-            "https://hf-mirror.com/VincentGOURBIN/RealESRGAN-CoreML/resolve/main/ESRGAN-MangaJPEGLQ.mlpackage.zip"
+            "https://hf-mirror.com/22ppw/manga-reader-coreml-models/resolve/main/MangaJaNai-V1-2x-1600p.mlpackage.zip"
         )
         XCTAssertEqual(
             preset.downloadURL(mirror: .huggingFace)?.absoluteString,
-            "https://huggingface.co/VincentGOURBIN/RealESRGAN-CoreML/resolve/main/ESRGAN-MangaJPEGLQ.mlpackage.zip"
+            "https://huggingface.co/22ppw/manga-reader-coreml-models/resolve/main/MangaJaNai-V1-2x-1600p.mlpackage.zip"
         )
 
         let tempRoot = FileManager.default.temporaryDirectory.appendingPathComponent("ai_zip_test_\(UUID().uuidString)")

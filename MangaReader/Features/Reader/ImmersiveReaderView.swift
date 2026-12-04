@@ -2130,10 +2130,15 @@ struct ImmersiveReaderView: View {
             for (page, base) in pendingVisible {
                 guard !Task.isCancelled else { return }
                 let t0 = Date()
+                let routedModelID = ModelDownloadManager.shared.resolveModelID(
+                    for: PageColorClassifier.classify(base)
+                )
                 let result = await SuperResolutionPipeline.shared.enhance(
                     image: base,
                     strength: strength,
                     preserveScreentone: preserve,
+                    qualityMode: .realtime,
+                    preferredModelID: routedModelID,
                     onProgress: { done, total in
                         Task { @MainActor in
                             guard aiEnhanceGeneration == generation, volume.currentPage == page else { return }
@@ -2172,10 +2177,15 @@ struct ImmersiveReaderView: View {
                 }
                 guard let base = baseImage, !Task.isCancelled else { continue }
                 let t0 = Date()
+                let routedModelID = ModelDownloadManager.shared.resolveModelID(
+                    for: PageColorClassifier.classify(base)
+                )
                 let result = await SuperResolutionPipeline.shared.enhance(
                     image: base,
                     strength: strength,
-                    preserveScreentone: preserve
+                    preserveScreentone: preserve,
+                    qualityMode: .realtime,
+                    preferredModelID: routedModelID
                 )
                 guard !Task.isCancelled else { return }
                 let ms = Int(Date().timeIntervalSince(t0) * 1000)

@@ -23,11 +23,26 @@ public enum AIModelMirror: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
+public enum AIModelCategory: String, CaseIterable, Sendable, Identifiable {
+    case bwManga
+    case colorIllustration
+
+    public var id: String { rawValue }
+
+    public var sectionTitle: String {
+        switch self {
+        case .bwManga: return "黑白漫画专用（网点与微小文字精修）"
+        case .colorIllustration: return "彩色插画 / 全彩条漫专用"
+        }
+    }
+}
+
 public struct AIModelPreset: Identifiable, Sendable, Equatable {
     public let id: String
     public let displayName: String
     public let badge: String
     public let subtitle: String
+    public let category: AIModelCategory
     public let repoPath: String
     public let fileName: String
     public let expectedSizeBytes: Int64
@@ -37,6 +52,7 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
         displayName: String,
         badge: String,
         subtitle: String,
+        category: AIModelCategory = .bwManga,
         repoPath: String,
         fileName: String,
         expectedSizeBytes: Int64
@@ -45,6 +61,7 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
         self.displayName = displayName
         self.badge = badge
         self.subtitle = subtitle
+        self.category = category
         self.repoPath = repoPath
         self.fileName = fileName
         self.expectedSizeBytes = expectedSizeBytes
@@ -58,34 +75,67 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
         StorageBreakdown.format(expectedSizeBytes)
     }
 
-    /// 实测可用的开源 Core ML 漫画/图像超分模型库（BSD-3-Clause）
+    /// 端侧极致画质 Core ML (FP16 小瓦片) 漫画与插画专用模型库
     public static let catalog: [AIModelPreset] = [
         AIModelPreset(
-            id: "ESRGAN-MangaJPEGLQ",
-            displayName: "Manga JPEG 去噪超分",
-            badge: "漫画推荐",
-            subtitle: "专为漫画低清 JPEG 扫图与网点噪点优化（Real-ESRGAN）",
-            repoPath: "VincentGOURBIN/RealESRGAN-CoreML",
-            fileName: "ESRGAN-MangaJPEGLQ.mlpackage.zip",
-            expectedSizeBytes: 9_309_339
+            id: "MangaJaNai-V1-2x-1600p",
+            displayName: "MangaJaNai V1 (1600p)",
+            badge: "黑白首选",
+            subtitle: "23 层 ESRGAN · 电子版黑白日漫网点与微小假名/汉字还原天花板 (2×)",
+            category: .bwManga,
+            repoPath: "22ppw/manga-reader-coreml-models",
+            fileName: "MangaJaNai-V1-2x-1600p.mlpackage.zip",
+            expectedSizeBytes: 30_903_197
         ),
         AIModelPreset(
-            id: "RealESRGAN-x4v3-denoise",
-            displayName: "RealESRGAN x4v3 极速版",
-            badge: "极速轻量",
-            subtitle: "超轻量 SRVGGNet 架构，推理最快、发热最低",
-            repoPath: "VincentGOURBIN/RealESRGAN-CoreML",
-            fileName: "RealESRGAN-x4v3-denoise.mlpackage.zip",
-            expectedSizeBytes: 2_286_246
+            id: "MangaJaNai-V1-2x-1400p",
+            displayName: "MangaJaNai V1 (1400p)",
+            badge: "中清电子版",
+            subtitle: "23 层 ESRGAN · 适配 1200p–1400p 常见单行本电子源 (2×)",
+            category: .bwManga,
+            repoPath: "22ppw/manga-reader-coreml-models",
+            fileName: "MangaJaNai-V1-2x-1400p.mlpackage.zip",
+            expectedSizeBytes: 30_903_494
         ),
         AIModelPreset(
-            id: "RealESRGAN-UltraSharp",
-            displayName: "RealESRGAN UltraSharp",
-            badge: "高锐度",
-            subtitle: "高细节锐化增强，适合高清彩页与老旧扫描件",
-            repoPath: "VincentGOURBIN/RealESRGAN-CoreML",
-            fileName: "RealESRGAN-UltraSharp.mlpackage.zip",
-            expectedSizeBytes: 30_938_784
+            id: "Waifu2x-SwinUNet-ArtScan-4x",
+            displayName: "Waifu2x Swin-UNet (扫图)",
+            badge: "扫图零幻觉",
+            subtitle: "Swin-UNet art_scan · 泛黄纸底、民间汉化杂分辨率与复杂网点泛化最稳",
+            category: .bwManga,
+            repoPath: "22ppw/manga-reader-coreml-models",
+            fileName: "Waifu2x-SwinUNet-ArtScan-4x.mlpackage.zip",
+            expectedSizeBytes: 8_103_624
+        ),
+        AIModelPreset(
+            id: "Waifu2x-CUNet-Art-2x",
+            displayName: "Waifu2x CUNet (轻量兼容)",
+            badge: "极速兜底",
+            subtitle: "纯卷积架构 · 100% Neural Engine 加速，低发热高兼容 (2×)",
+            category: .bwManga,
+            repoPath: "22ppw/manga-reader-coreml-models",
+            fileName: "Waifu2x-CUNet-Art-2x.mlpackage.zip",
+            expectedSizeBytes: 2_391_053
+        ),
+        AIModelPreset(
+            id: "IllustrationJaNai-V3-2x-FDAT-M",
+            displayName: "IllustrationJaNai V3 (FDAT)",
+            badge: "彩漫首选",
+            subtitle: "原生 2× FDAT M · 彩漫条漫与精细立绘纹理重建、去压缩块第一梯队",
+            category: .colorIllustration,
+            repoPath: "22ppw/manga-reader-coreml-models",
+            fileName: "IllustrationJaNai-V3-2x-FDAT-M.mlpackage.zip",
+            expectedSizeBytes: 7_486_286
+        ),
+        AIModelPreset(
+            id: "Waifu2x-SwinUNet-Art-2x",
+            displayName: "Waifu2x Swin-UNet (厚涂/水彩)",
+            badge: "忠实原笔触",
+            subtitle: "Swin-UNet art (noise=0) · 死守画师笔刷与纸面肌理，不做风格重绘 (2×)",
+            category: .colorIllustration,
+            repoPath: "22ppw/manga-reader-coreml-models",
+            fileName: "Waifu2x-SwinUNet-Art-2x.mlpackage.zip",
+            expectedSizeBytes: 7_091_510
         )
     ]
 }
@@ -135,6 +185,9 @@ public final class ModelDownloadManager: @unchecked Sendable {
 
     private static let activeModelDefaultsKey = "com.mangareader.ai.activeModelID"
     private static let mirrorDefaultsKey = "com.mangareader.ai.downloadMirror"
+    private static let bwModelDefaultsKey = "com.mangareader.ai.bwModelID"
+    private static let colorModelDefaultsKey = "com.mangareader.ai.colorModelID"
+    private static let autoColorRoutingDefaultsKey = "com.mangareader.ai.autoColorRouting"
     private static let legacyModelID = "RealCUGAN"
 
     public let modelsDirectory: URL
@@ -142,6 +195,32 @@ public final class ModelDownloadManager: @unchecked Sendable {
     public private(set) var installedModelIDs: Set<String> = []
     public private(set) var activeModelID: String?
     public private(set) var downloadStages: [String: AIModelDownloadStage] = [:]
+
+    public var bwModelID: String? {
+        didSet {
+            if let bwModelID {
+                UserDefaults.standard.set(bwModelID, forKey: Self.bwModelDefaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.bwModelDefaultsKey)
+            }
+        }
+    }
+
+    public var colorModelID: String? {
+        didSet {
+            if let colorModelID {
+                UserDefaults.standard.set(colorModelID, forKey: Self.colorModelDefaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.colorModelDefaultsKey)
+            }
+        }
+    }
+
+    public var autoColorRoutingEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(autoColorRoutingEnabled, forKey: Self.autoColorRoutingDefaultsKey)
+        }
+    }
 
     public var selectedMirror: AIModelMirror {
         didSet {
@@ -158,6 +237,9 @@ public final class ModelDownloadManager: @unchecked Sendable {
         self.selectedMirror = UserDefaults.standard.string(forKey: Self.mirrorDefaultsKey)
             .flatMap(AIModelMirror.init(rawValue:)) ?? .hfMirror
         self.activeModelID = UserDefaults.standard.string(forKey: Self.activeModelDefaultsKey)
+        self.bwModelID = UserDefaults.standard.string(forKey: Self.bwModelDefaultsKey)
+        self.colorModelID = UserDefaults.standard.string(forKey: Self.colorModelDefaultsKey)
+        self.autoColorRoutingEnabled = UserDefaults.standard.object(forKey: Self.autoColorRoutingDefaultsKey) as? Bool ?? true
         try? FileManager.default.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
         refreshStatus()
     }
@@ -183,14 +265,34 @@ public final class ModelDownloadManager: @unchecked Sendable {
         !installedModelIDs.isEmpty
     }
 
-    public var activeModelDisplayName: String {
-        guard let id = activeModelID, installedModelIDs.contains(id) else {
+    public func displayName(for modelID: String?) -> String {
+        guard let id = modelID, installedModelIDs.contains(id) else {
             return "内置轻量增强"
         }
         if let preset = AIModelPreset.catalog.first(where: { $0.id == id }) {
             return preset.displayName
         }
         return id
+    }
+
+    public var activeModelDisplayName: String {
+        displayName(for: activeModelID)
+    }
+
+    /// 根据页面色彩类型解析应使用的模型 ID（开启自动路由且对应槽位已安装时自动分流）
+    public func resolveModelID(for colorType: PageColorType) -> String? {
+        if autoColorRoutingEnabled {
+            switch colorType {
+            case .grayscale:
+                if let bw = bwModelID, installedModelIDs.contains(bw) { return bw }
+            case .color:
+                if let color = colorModelID, installedModelIDs.contains(color) { return color }
+            }
+        }
+        if let active = activeModelID, installedModelIDs.contains(active) {
+            return active
+        }
+        return nil
     }
 
     public func installedSizeBytes(for modelID: String) -> Int64 {
@@ -208,6 +310,16 @@ public final class ModelDownloadManager: @unchecked Sendable {
                 .map { $0.deletingPathExtension().lastPathComponent }
         )
         installedModelIDs = ids
+
+        // 自动维护黑白 / 彩页双槽位有效性，并在首次安装对应类别模型时自动绑定
+        if let bw = bwModelID, !ids.contains(bw) { bwModelID = nil }
+        if let color = colorModelID, !ids.contains(color) { colorModelID = nil }
+        if bwModelID == nil {
+            bwModelID = AIModelPreset.catalog.first(where: { $0.category == .bwManga && ids.contains($0.id) })?.id
+        }
+        if colorModelID == nil {
+            colorModelID = AIModelPreset.catalog.first(where: { $0.category == .colorIllustration && ids.contains($0.id) })?.id
+        }
 
         if let current = activeModelID, ids.contains(current) {
             let size = directorySize(at: compiledModelURL(for: current))

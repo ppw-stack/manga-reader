@@ -14,6 +14,7 @@
 		12477315C79C17F0C91D71FC /* GuangYaPanLoginSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEB350BA6AC0A68E939B23C8 /* GuangYaPanLoginSheet.swift */; };
 		18F1CE99D05F1712331A36C3 /* WebtoonTileSlicer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C62882453C6E69CA252A8EBA /* WebtoonTileSlicer.swift */; };
 		2A4E0E3EC3E4348E4EAC1310 /* MangaReaderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16AF7D557EE68D9371DE4977 /* MangaReaderApp.swift */; };
+		2BCB86779D00DCDEB5A2A4AA /* PageColorClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7920E54AFC2AEB7B6A1BFFBE /* PageColorClassifier.swift */; };
 		30070EBFB455689E36491012 /* ReaderPageCurlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4334FBD63F1F5DB98EDA2215 /* ReaderPageCurlView.swift */; };
 		32CA2CFEB6C486BD002A7180 /* ImageIODecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85FF6AB4C1E54FA1235931E0 /* ImageIODecoder.swift */; };
 		38B1DEF3279FC4FD7B56B307 /* PDFArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28CBC13810F70ED5329B2725 /* PDFArchiveReader.swift */; };
@@ -141,6 +142,7 @@
 		69E322BCE585FB4D8BCD7C4E /* RemoteConnectivityTester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConnectivityTester.swift; sourceTree = "<group>"; };
 		72834489D60160B3E6454074 /* StorageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageManager.swift; sourceTree = "<group>"; };
 		72D57525628A64334C57A838 /* SMBClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBClient.swift; sourceTree = "<group>"; };
+		7920E54AFC2AEB7B6A1BFFBE /* PageColorClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageColorClassifier.swift; sourceTree = "<group>"; };
 		7A19AD74C4E4A0A4E5EC5BB3 /* CrossVolumePullIndicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrossVolumePullIndicator.swift; sourceTree = "<group>"; };
 		837DAC5A1AC318640DDA6E5E /* DiagnosticLogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLogsView.swift; sourceTree = "<group>"; };
 		838DC256E89D33E1D5260899 /* TrackingAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingAuthService.swift; sourceTree = "<group>"; };
@@ -314,6 +316,7 @@
 			children = (
 				C9B018287278EB6BD8DC5014 /* ModelDownloadManager.swift */,
 				FFEE2B7CF7D7E52C32E0DB33 /* OfflineSuperResolutionService.swift */,
+				7920E54AFC2AEB7B6A1BFFBE /* PageColorClassifier.swift */,
 				11F07E98B983603870F2F310 /* SuperResolutionPipeline.swift */,
 			);
 			path = SuperResolution;
@@ -585,6 +588,7 @@
 				52482289655996B448E6CF2D /* OPDSClient.swift in Sources */,
 				C8028D6DE5705354A8B9D6E0 /* OfflineSuperResolutionService.swift in Sources */,
 				38B1DEF3279FC4FD7B56B307 /* PDFArchiveReader.swift in Sources */,
+				2BCB86779D00DCDEB5A2A4AA /* PageColorClassifier.swift in Sources */,
 				6DBDE4D2853F685E4DCE0C30 /* PagePreloadCache.swift in Sources */,
 				92DB01E585F978342F685355 /* RTLProgressSlider.swift in Sources */,
 				F934C01020991C51E655A76D /* RarArchiveReader.swift in Sources */,

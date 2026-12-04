@@ -645,10 +645,14 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
                 guard let decoded = try decode() else {
                     throw OfflineSuperResolutionError.pageDecodeFailed(pageNumber)
                 }
+                let colorType = PageColorClassifier.classify(decoded)
+                let routedModelID = ModelDownloadManager.shared.resolveModelID(for: colorType)
                 let enhanced = pipeline.enhanceSync(
                     image: decoded,
                     strength: strength,
-                    preserveScreentone: preserveScreentone
+                    preserveScreentone: preserveScreentone,
+                    qualityMode: .offlineMaxQuality,
+                    preferredModelID: routedModelID
                 )
                 guard let encoded = Self.encodeCGImage(
                     enhanced,

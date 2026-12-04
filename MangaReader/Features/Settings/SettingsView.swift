@@ -570,14 +570,52 @@ struct AISuperResSettingsView: View {
                 Text("提前将本地 CBZ/ZIP/PDF/CBR 逐页超分并原子替换原文件，阅读时自动跳过实时 AI 计算，零等待、更省电。")
             }
 
-            Section {
-                ForEach(AIModelPreset.catalog) { preset in
-                    modelPresetRow(preset)
+            if modelManager.isModelInstalled {
+                Section {
+                    Toggle("自动黑白 / 彩页双模型路由", isOn: $modelManager.autoColorRoutingEnabled)
+
+                    if modelManager.autoColorRoutingEnabled {
+                        let installedSorted = modelManager.installedModelIDs.sorted()
+                        Picker("黑白漫画页模型", selection: Binding(
+                            get: { modelManager.bwModelID ?? "" },
+                            set: { modelManager.bwModelID = $0.isEmpty ? nil : $0 }
+                        )) {
+                            Text("跟随当前生效引擎").tag("")
+                            ForEach(installedSorted, id: \.self) { id in
+                                Text(modelManager.displayName(for: id)).tag(id)
+                            }
+                        }
+
+                        Picker("彩色插画页模型", selection: Binding(
+                            get: { modelManager.colorModelID ?? "" },
+                            set: { modelManager.colorModelID = $0.isEmpty ? nil : $0 }
+                        )) {
+                            Text("跟随当前生效引擎").tag("")
+                            ForEach(installedSorted, id: \.self) { id in
+                                Text(modelManager.displayName(for: id)).tag(id)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("混合图库智能路由")
+                } footer: {
+                    Text("开启后将在推理前毫秒级判定页面色彩：黑白漫画正文自动路由至黑白专用模型，彩色封面/插页自动路由至彩漫模型。")
                 }
-            } header: {
-                Text("在线模型库（一键下载与端侧编译）")
-            } footer: {
-                Text("下载完成后会自动解压并在本地编译为 Core ML 格式，离线可用，无任何云端调用费用。")
+            }
+
+            ForEach(AIModelCategory.allCases) { category in
+                let presets = AIModelPreset.catalog.filter { $0.category == category }
+                Section {
+                    ForEach(presets) { preset in
+                        modelPresetRow(preset)
+                    }
+                } header: {
+                    Text(category.sectionTitle)
+                } footer: {
+                    if category == .colorIllustration {
+                        Text("所有模型均为 FP16 小瓦片 Core ML 权重，下载完成后自动在端侧编译，离线可用、零云端费用。")
+                    }
+                }
             }
 
             if !customInstalledModelIDs.isEmpty {

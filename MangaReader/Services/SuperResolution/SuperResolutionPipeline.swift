@@ -53,6 +53,13 @@ public enum TileGridPlanner {
     }
 }
 
+public enum SuperResolutionQualityMode: String, Sendable, Equatable {
+    /// 实时阅读模式：限制工作长边以兼顾翻页响应速度
+    case realtime
+    /// 离线全量精修模式：放宽工作边长至 2048px，保留 1400p/1600p 电子漫画完整细节
+    case offlineMaxQuality
+}
+
 /// 端侧 Core ML 分块超分去噪管线 (SPEC §2.1 & §7.5)
 /// 配置 computeUnits = .all 优先走 Apple Neural Engine；
 /// 若未内置 .mlmodelc 权重，则自动降级为 Core Image 保网点降噪 / 2× Lanczos 锐化增强，保证全流程稳定可用。
@@ -62,9 +69,14 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private let lock = NSLock()
     private var model: MLModel?
+    private var loadedModelID: String?
+    private let customModelURL: URL?
 
     public init(compiledModelURL: URL? = nil) {
-        self.model = Self.loadModel(customURL: compiledModelURL)
+        self.customModelURL = compiledModelURL
+        let (loaded, id) = Self.loadModel(customURL: compiledModelURL, preferredModelID: nil)
+        self.model = loaded
+        self.loadedModelID = id
     }
 
     public var isCoreMLModelLoaded: Bool {
@@ -72,14 +84,36 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         return model != nil
     }
 
-    public func reloadModel(customURL: URL? = nil) {
-        let loaded = Self.loadModel(customURL: customURL)
+    public func reloadModel(customURL: URL? = nil, preferredModelID: String? = nil) {
+        let (loaded, id) = Self.loadModel(customURL: customURL ?? customModelURL, preferredModelID: preferredModelID)
         lock.lock()
         self.model = loaded
+        self.loadedModelID = id
         lock.unlock()
     }
 
-    private static func loadModel(customURL: URL?) -> MLModel? {
+    private func ensureModelLoaded(preferredModelID: String?) -> MLModel? {
+        guard let preferredModelID, customModelURL == nil else {
+            lock.lock(); defer { lock.unlock() }
+            return model
+        }
+        lock.lock()
+        if loadedModelID == preferredModelID, let existing = model {
+            lock.unlock()
+            return existing
+        }
+        lock.unlock()
+
+        // 单槽位按需切换，释放旧模型避免双模型常驻触发 iOS OOM
+        let (loaded, id) = Self.loadModel(customURL: nil, preferredModelID: preferredModelID)
+        lock.lock()
+        self.model = loaded
+        self.loadedModelID = id
+        lock.unlock()
+        return loaded
+    }
+
+    private static func loadModel(customURL: URL?, preferredModelID: String?) -> (MLModel?, String?) {
         let config = MLModelConfiguration()
         #if targetEnvironment(simulator)
         // iOS 模拟器无 Apple Neural Engine，且模拟 GPU 执行 fp16 MIL 模型易输出全零黑图，强制走 CPU 保证正确
@@ -87,19 +121,29 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         #else
         config.computeUnits = .all // 真机优先 Apple Neural Engine (SPEC §7.5)
         #endif
-        if let url = customURL, let m = try? MLModel(contentsOf: url, configuration: config) {
-            return m
+        if let url = customURL {
+            if let m = try? MLModel(contentsOf: url, configuration: config) {
+                return (m, url.deletingPathExtension().lastPathComponent)
+            }
+            return (nil, nil)
+        }
+        if let preferredModelID {
+            let preferredURL = ModelDownloadManager.shared.compiledModelURL(for: preferredModelID)
+            if FileManager.default.fileExists(atPath: preferredURL.path),
+               let m = try? MLModel(contentsOf: preferredURL, configuration: config) {
+                return (m, preferredModelID)
+            }
         }
         let installedURL = ModelDownloadManager.shared.compiledModelURL
         if FileManager.default.fileExists(atPath: installedURL.path),
            let m = try? MLModel(contentsOf: installedURL, configuration: config) {
-            return m
+            return (m, installedURL.deletingPathExtension().lastPathComponent)
         }
         if let bundled = Bundle.main.url(forResource: "RealCUGAN", withExtension: "mlmodelc"),
            let m = try? MLModel(contentsOf: bundled, configuration: config) {
-            return m
+            return (m, "RealCUGAN")
         }
-        return nil
+        return (nil, nil)
     }
 
     /// 异步分块增强：preserveScreentone == true 时 1× 保网点降噪，false 时 2× 超分放大
@@ -107,6 +151,8 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         image: CGImage,
         strength: AISuperResStrength,
         preserveScreentone: Bool,
+        qualityMode: SuperResolutionQualityMode = .realtime,
+        preferredModelID: String? = nil,
         tileSize: Int = TileGridPlanner.defaultTileSize,
         overlap: Int = TileGridPlanner.defaultOverlap,
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
@@ -116,6 +162,8 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
                 image: image,
                 strength: strength,
                 preserveScreentone: preserveScreentone,
+                qualityMode: qualityMode,
+                preferredModelID: preferredModelID,
                 tileSize: tileSize,
                 overlap: overlap,
                 onProgress: onProgress
@@ -127,21 +175,31 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         image: CGImage,
         strength: AISuperResStrength,
         preserveScreentone: Bool,
+        qualityMode: SuperResolutionQualityMode = .realtime,
+        preferredModelID: String? = nil,
         tileSize: Int = TileGridPlanner.defaultTileSize,
         overlap: Int = TileGridPlanner.defaultOverlap,
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) -> CGImage {
+        let activeModel = ensureModelLoaded(preferredModelID: preferredModelID)
         let scaleFactor: Int = preserveScreentone ? 1 : 2
 
-        // 若已加载固定小尺寸 MLMultiArray 模型（如 256×256 Real-ESRGAN），将输入长边控制在 960px 内（约 12-16 块），
-        // 再由 4× 模型重建至高清目标分辨率，提速 6-8 倍且不丢细节
+        // 若已加载固定小尺寸 MLMultiArray 模型（128×128 / 192×192 / 256×256），
+        // 离线精修模式放宽输入上限至 2048px 保留原图细节，实时阅读模式控制长边兼顾流畅度；
+        // 重叠区锁定 16-20px 消除分块接缝。
         let workingImage: CGImage
         let effectiveTileSize: Int
         let effectiveOverlap: Int
         let tileScaleFactor: Int
-        if let preferred = preferredTileDimensionForLoadedModel() {
+        if let spec = modelTileSpec(for: activeModel) {
             let maxEdge = max(image.width, image.height)
-            let maxWorkingEdge = 960
+            let maxWorkingEdge: Int
+            switch qualityMode {
+            case .offlineMaxQuality:
+                maxWorkingEdge = 2048
+            case .realtime:
+                maxWorkingEdge = preserveScreentone ? 1440 : 960
+            }
             if maxEdge > maxWorkingEdge {
                 let ratio = Double(maxWorkingEdge) / Double(maxEdge)
                 let newW = max(64, Int((Double(image.width) * ratio).rounded()))
@@ -150,9 +208,9 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
             } else {
                 workingImage = image
             }
-            effectiveOverlap = min(overlap, max(8, preferred / 16))
-            effectiveTileSize = max(64, preferred - effectiveOverlap * 2)
-            tileScaleFactor = 2 // 4× 模型输出后统一以 2× 高清拼接（~1920px）
+            effectiveOverlap = min(max(16, spec.tileDim / 8), min(20, spec.tileDim / 4))
+            effectiveTileSize = max(64, spec.tileDim - effectiveOverlap * 2)
+            tileScaleFactor = preserveScreentone ? 1 : min(max(1, spec.nativeScale), 2)
         } else {
             workingImage = image
             effectiveTileSize = tileSize
@@ -190,6 +248,7 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
                 guard let croppedTile = workingImage.cropping(to: tile.paddedSourceRect) else { return }
                 let processedTile = processSingleTile(
                     croppedTile,
+                    activeModel: activeModel,
                     strength: strength,
                     scaleFactor: tileScaleFactor
                 )
@@ -221,15 +280,14 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
 
     private func processSingleTile(
         _ tile: CGImage,
+        activeModel: MLModel?,
         strength: AISuperResStrength,
         scaleFactor: Int
     ) -> CGImage {
         // 若已加载 Core ML 模型，优先走 Neural Engine 分块推理
-        lock.lock()
-        let activeModel = model
-        lock.unlock()
         if let activeModel, let mlOutput = runCoreMLInference(on: tile, using: activeModel, targetScaleFactor: scaleFactor) {
-            return mlOutput
+            let alpha = Self.coreMLBlendAlpha(for: strength)
+            return Self.blend(enhanced: mlOutput, withOriginal: tile, alpha: alpha)
         }
 
         var ciImage = CIImage(cgImage: tile)
@@ -285,20 +343,28 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         return ciContext.createCGImage(ciImage, from: targetRect) ?? tile
     }
 
-    private func preferredTileDimensionForLoadedModel() -> Int? {
-        lock.lock()
-        let activeModel = model
-        lock.unlock()
+    private func modelTileSpec(for activeModel: MLModel?) -> (tileDim: Int, nativeScale: Int)? {
         guard let activeModel,
               let inputDesc = activeModel.modelDescription.inputDescriptionsByName.values.first(where: { $0.type == .multiArray }),
-              let shape = inputDesc.multiArrayConstraint?.shape,
-              shape.count == 4 else {
+              let inShape = inputDesc.multiArrayConstraint?.shape,
+              inShape.count == 4 else {
             return nil
         }
-        let h = shape[2].intValue
-        let w = shape[3].intValue
-        let dim = min(h, w)
-        return dim >= 64 ? dim : nil
+        let inH = inShape[2].intValue
+        let inW = inShape[3].intValue
+        let dim = min(inH, inW)
+        guard dim >= 64 else { return nil }
+
+        var nativeScale = 2
+        if let outputDesc = activeModel.modelDescription.outputDescriptionsByName.values.first(where: { $0.type == .multiArray }),
+           let outShape = outputDesc.multiArrayConstraint?.shape,
+           outShape.count == 4, inH > 0 {
+            let outH = outShape[2].intValue
+            if outH >= inH {
+                nativeScale = max(1, Int((Double(outH) / Double(inH)).rounded()))
+            }
+        }
+        return (dim, nativeScale)
     }
 
     private func runCoreMLInference(on tile: CGImage, using mlModel: MLModel, targetScaleFactor: Int) -> CGImage? {
@@ -338,6 +404,43 @@ public final class SuperResolutionPipeline: @unchecked Sendable {
         }
 
         return nil
+    }
+
+    /// Core ML 超分输出与原图的线性融合权重（轻度 45% / 标准 75% / 强力 100%）
+    public static func coreMLBlendAlpha(for strength: AISuperResStrength) -> CGFloat {
+        switch strength {
+        case .light: return 0.45
+        case .standard: return 0.75
+        case .strong: return 1.0
+        }
+    }
+
+    /// 将超分输出与原图按指定透明度融合（alpha == 1.0 时零拷贝直接返回超分图）
+    public static func blend(enhanced: CGImage, withOriginal original: CGImage, alpha: CGFloat) -> CGImage {
+        let clamped = min(max(alpha, 0), 1)
+        if clamped >= 0.999 { return enhanced }
+        let width = enhanced.width
+        let height = enhanced.height
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return enhanced
+        }
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        ctx.interpolationQuality = .high
+        ctx.draw(original, in: rect)
+        if clamped > 0.001 {
+            ctx.setAlpha(clamped)
+            ctx.draw(enhanced, in: rect)
+        }
+        return ctx.makeImage() ?? enhanced
     }
 
     private func resizeCGImage(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
