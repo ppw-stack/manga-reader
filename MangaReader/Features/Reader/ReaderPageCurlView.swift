@@ -219,13 +219,15 @@ final class CurlSinglePageViewController: UIViewController {
     let pageIndex: Int
     private let imageView = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .medium)
+    private var canvasBackgroundColor: UIColor
 
     var hasImage: Bool { imageView.image != nil }
 
     init(pageIndex: Int, image: UIImage?, backgroundColor: UIColor) {
         self.pageIndex = pageIndex
+        self.canvasBackgroundColor = backgroundColor
         super.init(nibName: nil, bundle: nil)
-        self.view.backgroundColor = backgroundColor
+        // 注意：绝不在 init 中提前访问 self.view（否则会在 image 赋值前触发 viewDidLoad 导致 spinner 永久旋转）
         imageView.image = image
     }
 
@@ -234,11 +236,13 @@ final class CurlSinglePageViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = canvasBackgroundColor
         imageView.contentMode = .scaleAspectFit
         imageView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(imageView)
 
         spinner.color = .lightGray
+        spinner.hidesWhenStopped = true
         spinner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(spinner)
 
@@ -253,11 +257,16 @@ final class CurlSinglePageViewController: UIViewController {
 
         if imageView.image == nil {
             spinner.startAnimating()
+        } else {
+            spinner.stopAnimating()
         }
     }
 
     func updateImage(_ image: UIImage?, backgroundColor: UIColor) {
-        view.backgroundColor = backgroundColor
+        canvasBackgroundColor = backgroundColor
+        if isViewLoaded {
+            view.backgroundColor = backgroundColor
+        }
         imageView.image = image
         if image != nil {
             spinner.stopAnimating()
