@@ -79,6 +79,7 @@ struct ImmersiveReaderView: View {
 
     @State private var decodedPages: [Int: CGImage] = [:]
     @State private var enhancedPages: [Int: CGImage] = [:]
+    @State private var enhancedPageMeta: [Int: (colorType: PageColorType, modelName: String)] = [:]
     @State private var aiInferenceProgress: (page: Int, done: Int, total: Int)?
     @State private var aiEnhanceTask: Task<Void, Never>?
     @State private var aiEnhanceGeneration: Int = 0
@@ -496,25 +497,30 @@ struct ImmersiveReaderView: View {
         .onChange(of: settings.autoCropBorders) { _, _ in
             decodedPages.removeAll()
             enhancedPages.removeAll()
+            enhancedPageMeta.removeAll()
             loadVisiblePages()
         }
         .onChange(of: settings.cropTolerance) { _, _ in
             if settings.autoCropBorders {
                 decodedPages.removeAll()
                 enhancedPages.removeAll()
+            enhancedPageMeta.removeAll()
                 loadVisiblePages()
             }
         }
         .onChange(of: settings.aiSuperResEnabled) { _, _ in
             enhancedPages.removeAll()
+            enhancedPageMeta.removeAll()
             triggerSuperResolutionForVisiblePages()
         }
         .onChange(of: settings.aiStrength) { _, _ in
             enhancedPages.removeAll()
+            enhancedPageMeta.removeAll()
             triggerSuperResolutionForVisiblePages()
         }
         .onChange(of: settings.preserveScreentone) { _, _ in
             enhancedPages.removeAll()
+            enhancedPageMeta.removeAll()
             triggerSuperResolutionForVisiblePages()
         }
         .onChange(of: settings.autoScrollActive) { _, active in
@@ -1051,7 +1057,9 @@ struct ImmersiveReaderView: View {
     // MARK: - AI 动态浮标
 
     private func aiOverlayBadges(badgeText: String) -> some View {
-        let modelTitle = ModelDownloadManager.shared.activeModelDisplayName
+        let pageMeta = enhancedPageMeta[volume.currentPage]
+        let modelTitle = pageMeta?.modelName ?? ModelDownloadManager.shared.activeModelDisplayName
+        let colorPrefix = pageMeta.map { $0.colorType == .color ? "彩页 · " : "黑白 · " } ?? ""
         let isReady = enhancedPages[volume.currentPage] != nil
         return VStack {
             HStack {
@@ -1065,13 +1073,13 @@ struct ImmersiveReaderView: View {
                         ProgressView()
                             .scaleEffect(0.65)
                             .tint(.white)
-                        Text("AI 超分推理中 \(prog.done)/\(prog.total)...")
+                        Text("AI 推理中 \(prog.done)/\(prog.total) · \(colorPrefix)\(modelTitle)")
                             .font(.system(size: 11, weight: .bold))
                             .monospacedDigit()
                     } else {
                         Image(systemName: isComparingOriginal ? "eye" : "sparkles")
                             .font(.system(size: 11, weight: .bold))
-                        Text(isComparingOriginal ? "原图对比中" : (isReady ? "\(modelTitle) · 已生效" : badgeText))
+                        Text(isComparingOriginal ? "原图对比中" : (isReady ? "\(colorPrefix)\(modelTitle)" : badgeText))
                             .font(.system(size: 11, weight: .bold))
                             .monospacedDigit()
                     }
@@ -2130,9 +2138,14 @@ struct ImmersiveReaderView: View {
             for (page, base) in pendingVisible {
                 guard !Task.isCancelled else { return }
                 let t0 = Date()
-                let routedModelID = ModelDownloadManager.shared.resolveModelID(
-                    for: PageColorClassifier.classify(base)
-                )
+                let colorType = PageColorClassifier.classify(base)
+                let routedModelID = ModelDownloadManager.shared.resolveModelID(for: colorType)
+                let routedModelName = ModelDownloadManager.shared.displayName(for: routedModelID)
+                await MainActor.run {
+                    if aiEnhanceGeneration == generation {
+                        enhancedPageMeta[page] = (colorType, routedModelName)
+                    }
+                }
                 let result = await SuperResolutionPipeline.shared.enhance(
                     image: base,
                     strength: strength,
@@ -2149,10 +2162,11 @@ struct ImmersiveReaderView: View {
                 guard !Task.isCancelled else { return }
                 let ms = Int(Date().timeIntervalSince(t0) * 1000)
                 let outMB = String(format: "%.1f", Double(result.bytesPerRow * result.height) / (1024 * 1024))
-                AppLogger.info(.ai, "ai visible enhance done page=\(page) ms=\(ms) outMB=\(outMB)")
+                AppLogger.info(.ai, "ai visible enhance done page=\(page) color=\(colorType.rawValue) model=\(routedModelID ?? "builtin") ms=\(ms) outMB=\(outMB)")
                 await MainActor.run {
                     guard aiEnhanceGeneration == generation else { return }
                     enhancedPages[page] = result
+                    enhancedPageMeta[page] = (colorType, routedModelName)
                     pageRenderRevision += 1
                     if aiInferenceProgress?.page == page {
                         aiInferenceProgress = nil
@@ -2177,9 +2191,9 @@ struct ImmersiveReaderView: View {
                 }
                 guard let base = baseImage, !Task.isCancelled else { continue }
                 let t0 = Date()
-                let routedModelID = ModelDownloadManager.shared.resolveModelID(
-                    for: PageColorClassifier.classify(base)
-                )
+                let colorType = PageColorClassifier.classify(base)
+                let routedModelID = ModelDownloadManager.shared.resolveModelID(for: colorType)
+                let routedModelName = ModelDownloadManager.shared.displayName(for: routedModelID)
                 let result = await SuperResolutionPipeline.shared.enhance(
                     image: base,
                     strength: strength,
@@ -2190,10 +2204,11 @@ struct ImmersiveReaderView: View {
                 guard !Task.isCancelled else { return }
                 let ms = Int(Date().timeIntervalSince(t0) * 1000)
                 let outMB = String(format: "%.1f", Double(result.bytesPerRow * result.height) / (1024 * 1024))
-                AppLogger.debug(.ai, "ai prefetch done page=\(nextPage) ms=\(ms) outMB=\(outMB)")
+                AppLogger.debug(.ai, "ai prefetch done page=\(nextPage) color=\(colorType.rawValue) model=\(routedModelID ?? "builtin") ms=\(ms) outMB=\(outMB)")
                 await MainActor.run {
                     guard aiEnhanceGeneration == generation else { return }
                     enhancedPages[nextPage] = result
+                    enhancedPageMeta[nextPage] = (colorType, routedModelName)
                     pageRenderRevision += 1
                 }
             }

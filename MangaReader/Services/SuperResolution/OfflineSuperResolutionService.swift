@@ -358,14 +358,15 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
                 }
 
                 do {
+                    let useAutoRoutingMeta = ModelDownloadManager.shared.isDualModelAutoRoutingActive
                     let result = try await self.convertSingleFile(
                         at: item.fileURL,
                         strength: strength,
                         preserveScreentone: preserveScreentone,
                         outputFormat: chosenFormat,
                         compressionQuality: chosenQuality,
-                        modelID: activeModelID,
-                        modelDisplayName: activeModelName,
+                        modelID: useAutoRoutingMeta ? nil : activeModelID,
+                        modelDisplayName: useAutoRoutingMeta ? nil : activeModelName,
                         onProgress: { [weak self] done, total in
                             Task { @MainActor in
                                 guard let self else { return }
@@ -484,6 +485,8 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
         let writer = try StreamingZipArchiveWriter(destinationURL: tempOutputURL)
         let pageCount: Int
         var effectiveFormat = targetFormat
+        var bwPagesCount = 0
+        var colorPagesCount = 0
 
         switch format {
         case .zip:
@@ -509,6 +512,7 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
                     pipeline: pipeline
                 )
                 effectiveFormat = encoded.actualFormat
+                if encoded.colorType == .color { colorPagesCount += 1 } else { bwPagesCount += 1 }
                 let name = String(format: "page_%04d.%@", idx + 1, encoded.actualFormat.fileExtension)
                 try writer.appendEntry(name: name, data: encoded.data)
                 onProgress?(idx + 1, pageCount)
@@ -533,6 +537,7 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
                     pipeline: pipeline
                 )
                 effectiveFormat = encoded.actualFormat
+                if encoded.colorType == .color { colorPagesCount += 1 } else { bwPagesCount += 1 }
                 let name = String(format: "page_%04d.%@", idx + 1, encoded.actualFormat.fileExtension)
                 try writer.appendEntry(name: name, data: encoded.data)
                 onProgress?(idx + 1, pageCount)
@@ -561,6 +566,7 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
                     pipeline: pipeline
                 )
                 effectiveFormat = encoded.actualFormat
+                if encoded.colorType == .color { colorPagesCount += 1 } else { bwPagesCount += 1 }
                 let name = String(format: "page_%04d.%@", idx + 1, encoded.actualFormat.fileExtension)
                 try writer.appendEntry(name: name, data: encoded.data)
                 onProgress?(idx + 1, pageCount)
@@ -572,9 +578,13 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
 
         try await checkCancellationAndThermalGuard()
 
+        let isDualRouted = (modelDisplayName == nil) && ModelDownloadManager.shared.isDualModelAutoRoutingActive
+        let finalModelDisplayName = isDualRouted
+            ? "自动路由 (黑白\(bwPagesCount)/彩\(colorPagesCount))"
+            : resolvedModelName
         let marker = OfflineUpscaleMarker(
-            modelID: resolvedModelID,
-            modelDisplayName: resolvedModelName,
+            modelID: isDualRouted ? "auto-color-routing" : resolvedModelID,
+            modelDisplayName: finalModelDisplayName,
             strength: strength,
             preserveScreentone: preserveScreentone,
             outputFormat: effectiveFormat
@@ -611,7 +621,7 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
 
         AppLogger.info(
             .ai,
-            "offline convert done file=\(finalURL.lastPathComponent) pages=\(pageCount) elapsed=\(String(format: "%.1f", elapsed))s beforeMB=\(String(format: "%.1f", Double(beforeBytes) / 1_048_576)) afterMB=\(String(format: "%.1f", Double(afterBytes) / 1_048_576)) format=\(effectiveFormat.rawValue)"
+            "offline convert done file=\(finalURL.lastPathComponent) pages=\(pageCount) bwPages=\(bwPagesCount) colorPages=\(colorPagesCount) elapsed=\(String(format: "%.1f", elapsed))s beforeMB=\(String(format: "%.1f", Double(beforeBytes) / 1_048_576)) afterMB=\(String(format: "%.1f", Double(afterBytes) / 1_048_576)) format=\(effectiveFormat.rawValue)"
         )
 
         return OfflineUpscaleConversionResult(
@@ -629,6 +639,7 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
     private struct EncodedPagePayload: Sendable {
         let data: Data
         let actualFormat: OfflineUpscaleOutputFormat
+        let colorType: PageColorType
     }
 
     private func processPage(
@@ -657,7 +668,8 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
                 guard let encoded = Self.encodeCGImage(
                     enhanced,
                     preferredFormat: preferredFormat,
-                    quality: quality
+                    quality: quality,
+                    colorType: colorType
                 ) else {
                     throw OfflineSuperResolutionError.imageEncodeFailed(pageNumber)
                 }
@@ -669,14 +681,15 @@ public final class OfflineSuperResolutionService: @unchecked Sendable {
     private static func encodeCGImage(
         _ image: CGImage,
         preferredFormat: OfflineUpscaleOutputFormat,
-        quality: Double
+        quality: Double,
+        colorType: PageColorType
     ) -> EncodedPagePayload? {
         if preferredFormat == .heic,
            let heicData = encodeWithUTType(image, utType: UTType.heic.identifier as CFString, quality: quality) {
-            return EncodedPagePayload(data: heicData, actualFormat: .heic)
+            return EncodedPagePayload(data: heicData, actualFormat: .heic, colorType: colorType)
         }
         if let jpegData = encodeWithUTType(image, utType: UTType.jpeg.identifier as CFString, quality: quality) {
-            return EncodedPagePayload(data: jpegData, actualFormat: .jpeg)
+            return EncodedPagePayload(data: jpegData, actualFormat: .jpeg, colorType: colorType)
         }
         return nil
     }

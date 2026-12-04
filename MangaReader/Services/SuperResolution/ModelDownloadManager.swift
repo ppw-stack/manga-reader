@@ -279,6 +279,16 @@ public final class ModelDownloadManager: @unchecked Sendable {
         displayName(for: activeModelID)
     }
 
+    /// 是否已同时具备黑白与彩页两套不同的已安装模型并启用自动路由
+    public var isDualModelAutoRoutingActive: Bool {
+        guard autoColorRoutingEnabled,
+              let bw = bwModelID, installedModelIDs.contains(bw),
+              let color = colorModelID, installedModelIDs.contains(color) else {
+            return false
+        }
+        return bw != color
+    }
+
     /// 根据页面色彩类型解析应使用的模型 ID（开启自动路由且对应槽位已安装时自动分流）
     public func resolveModelID(for colorType: PageColorType) -> String? {
         if autoColorRoutingEnabled {

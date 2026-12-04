@@ -832,10 +832,17 @@ struct OfflineSuperResolutionView: View {
                     Text("当前超分引擎")
                     Spacer()
                     PillBadge(
-                        text: modelManager.activeModelDisplayName,
+                        text: modelManager.isDualModelAutoRoutingActive ? "自动路由 · 黑白/彩页双模型" : modelManager.activeModelDisplayName,
                         foreground: ThemeTokens.readerAccentAI,
                         background: ThemeTokens.readerAccentAI.opacity(0.12)
                     )
+                }
+
+                if modelManager.isDualModelAutoRoutingActive {
+                    LabeledContent("黑白页模型", value: modelManager.displayName(for: modelManager.bwModelID))
+                        .font(.caption)
+                    LabeledContent("彩色页模型", value: modelManager.displayName(for: modelManager.colorModelID))
+                        .font(.caption)
                 }
 
                 Picker("输出图片格式", selection: $bindableService.outputFormat) {
