@@ -68,6 +68,7 @@ struct ComicDetailView: View {
                             volumeDownloadProgress.removeAll()
                             self.downloadStatusBanner = "已取消离线缓存"
                         }
+                        .buttonStyle(.borderless)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.red)
                     }
@@ -312,6 +313,7 @@ struct ComicDetailView: View {
                     .padding(.vertical, 13)
                     .background(ThemeTokens.accentPrimary, in: Capsule())
                 }
+                .buttonStyle(.borderless)
             }
 
             Button {
@@ -329,6 +331,7 @@ struct ComicDetailView: View {
                 .frame(width: 46, height: 46)
                 .lightSurfaceCard(cornerRadius: 23)
             }
+            .buttonStyle(.borderless)
             .disabled(batchDownloadTask != nil)
             .accessibilityLabel("离线缓存全部卷")
 
@@ -342,6 +345,7 @@ struct ComicDetailView: View {
                     .frame(width: 46, height: 46)
                     .lightSurfaceCard(cornerRadius: 23)
             }
+            .buttonStyle(.borderless)
             .accessibilityLabel("加入合集")
         }
     }
@@ -376,10 +380,12 @@ struct ComicDetailView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(ThemeTokens.accentPrimary)
                 }
+                .buttonStyle(.borderless)
             } else if series.summary.count > 60 {
                 Button(isSummaryExpanded ? "收起简介" : "展开全部") {
                     withAnimation(.snappy) { isSummaryExpanded.toggle() }
                 }
+                .buttonStyle(.borderless)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(ThemeTokens.accentPrimary)
             }
@@ -767,6 +773,7 @@ struct ComicDetailView: View {
                             .padding(.vertical, 6)
                             .background(ThemeTokens.accentPrimary.opacity(0.10), in: Capsule())
                         }
+                        .buttonStyle(.borderless)
                     } else {
                         ForEach(seriesBindings) { binding in
                             Menu {

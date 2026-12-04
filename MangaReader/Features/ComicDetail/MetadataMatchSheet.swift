@@ -15,6 +15,7 @@ struct MetadataMatchSheet: View {
     @State private var applyingID: String?
     @State private var candidates: [MetadataCandidate] = []
     @State private var errorMessage: String?
+    @State private var searchTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -144,6 +145,9 @@ struct MetadataMatchSheet: View {
                 replaceCover = !series.hasValidCover
                 performSearch()
             }
+            .onDisappear {
+                searchTask?.cancel()
+            }
         }
     }
 
@@ -197,6 +201,7 @@ struct MetadataMatchSheet: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(ThemeTokens.accentPrimary.opacity(0.12), in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if let orig = item.originalTitle, !orig.isEmpty {
@@ -252,20 +257,25 @@ struct MetadataMatchSheet: View {
     }
 
     private func performSearch() {
+        searchTask?.cancel()
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         isSearching = true
         errorMessage = nil
         let selectedProvider = provider
 
-        Task {
+        searchTask = Task {
             do {
                 let list = try await MetadataScraperService.shared.search(query: q, provider: selectedProvider)
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
                     candidates = list
                     isSearching = false
                 }
+            } catch is CancellationError {
+                return
             } catch {
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
                     candidates = []
                     errorMessage = "检索失败：\(error.localizedDescription)"

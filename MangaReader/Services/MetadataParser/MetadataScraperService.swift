@@ -401,8 +401,16 @@ public final class MetadataScraperService: @unchecked Sendable {
     private static let userAgent = "MangaReader-iOS/1.0 (https://github.com/ppw-stack/stitch-ios-manga-reader-library)"
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    private static func makeDefaultSession() -> URLSession {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 25
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }
+
+    public init(session: URLSession? = nil) {
+        self.session = session ?? Self.makeDefaultSession()
     }
 
     /// 搜索外部元数据候选列表（支持主标题 + 括号副标题自动降级，Bangumi 优先 + AniList 兜底）
@@ -448,6 +456,13 @@ public final class MetadataScraperService: @unchecked Sendable {
         }
 
         if let lastError {
+            if let urlErr = lastError as? URLError, urlErr.code == .timedOut {
+                throw NSError(
+                    domain: "MetadataScraper",
+                    code: urlErr.errorCode,
+                    userInfo: [NSLocalizedDescriptionKey: "连接 Bangumi / AniList 超时，当前移动网络可能受限，请稍后重试或切换网络/代理。"]
+                )
+            }
             throw lastError
         }
         return []
@@ -459,8 +474,9 @@ public final class MetadataScraperService: @unchecked Sendable {
         guard let url = URL(string: "https://api.bgm.tv/v0/subjects/\(candidate.subjectID)") else {
             return candidate
         }
-        var req = URLRequest(url: url, timeoutInterval: 10)
+        var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpMethod = "GET"
+        req.assumesHTTP3Capable = false
         req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
 
@@ -542,9 +558,11 @@ public final class MetadataScraperService: @unchecked Sendable {
 
     private func searchBangumi(keyword: String) async throws -> [MetadataCandidate] {
         var v0Error: Error?
+        var shouldSkipSameHostFallback = false
         if let url = URL(string: "https://api.bgm.tv/v0/search/subjects?limit=8") {
-            var req = URLRequest(url: url, timeoutInterval: 12)
+            var req = URLRequest(url: url, timeoutInterval: 15)
             req.httpMethod = "POST"
+            req.assumesHTTP3Capable = false
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.setValue("application/json", forHTTPHeaderField: "Accept")
             req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
@@ -573,14 +591,21 @@ public final class MetadataScraperService: @unchecked Sendable {
                 }
             } catch {
                 v0Error = error
+                if let urlErr = error as? URLError,
+                   urlErr.code == .timedOut || urlErr.code == .cannotConnectToHost || urlErr.code == .notConnectedToInternet {
+                    // 网络超时/断连时跳过同域名 Legacy 重试，立刻故障转移
+                    shouldSkipSameHostFallback = true
+                }
             }
         }
 
-        // 兜底：Bangumi Legacy GET 搜索接口（对部分中文别名与限频场景更宽容）
-        if let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+        // 兜底：Bangumi Legacy GET 搜索接口（仅在同域名网络可达但 v0 无结果/非 2xx 时尝试）
+        if !shouldSkipSameHostFallback,
+           let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
            let legacyURL = URL(string: "https://api.bgm.tv/search/subject/\(encoded)?type=1&responseGroup=large&max_results=8") {
             var legacyReq = URLRequest(url: legacyURL, timeoutInterval: 12)
             legacyReq.httpMethod = "GET"
+            legacyReq.assumesHTTP3Capable = false
             legacyReq.setValue("application/json", forHTTPHeaderField: "Accept")
             legacyReq.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
             if let (legacyData, legacyResp) = try? await session.data(for: legacyReq),
@@ -600,8 +625,9 @@ public final class MetadataScraperService: @unchecked Sendable {
 
     private func searchAniList(keyword: String) async throws -> [MetadataCandidate] {
         guard let url = URL(string: "https://graphql.anilist.co") else { return [] }
-        var req = URLRequest(url: url, timeoutInterval: 10)
+        var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpMethod = "POST"
+        req.assumesHTTP3Capable = false
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
@@ -643,6 +669,7 @@ public final class MetadataScraperService: @unchecked Sendable {
 
     private func downloadAndCacheCover(from url: URL, storage: StorageManager) async -> String? {
         var req = URLRequest(url: url, timeoutInterval: 15)
+        req.assumesHTTP3Capable = false
         req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await session.data(for: req),
               let http = resp as? HTTPURLResponse,
