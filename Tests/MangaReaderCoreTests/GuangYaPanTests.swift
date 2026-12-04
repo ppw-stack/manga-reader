@@ -104,4 +104,79 @@ final class GuangYaPanTests: XCTestCase {
         let url = try GuangYaPanClient.parseDownloadURLResponse(linkJSON)
         XCTAssertEqual(url.absoluteString, "https://cdn.guangyapan.com/download/abc?sig=123")
     }
+
+    func testRemoteZipReaderSucceedsWhenHeadReturns403ForPresignedURL() async throws {
+        // 构造真实 CBZ 字节流
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let zipURL = tmpDir.appendingPathComponent("sample.cbz")
+        let fakeJpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0xFF, 0xD9])
+        try ZipArchiveWriter.writeStoreArchive(entries: [ZipArchiveWriter.InputEntry(name: "001.jpg", data: fakeJpeg)], to: zipURL)
+        let zipData = try Data(contentsOf: zipURL)
+
+        PresignedNoHeadMockProtocol.payload = zipData
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PresignedNoHeadMockProtocol.self]
+        let session = URLSession(configuration: config)
+        let testURL = URL(string: "https://oss.guangyapan.mock/comic.cbz?signature=get-only")!
+
+        // 1) 未传 knownFileSize：HEAD 会返回 403，必须通过 GET Range: bytes=0-0 成功探测
+        let reader1 = try await RemoteZipArchiveReader.open(url: testURL, authHeader: nil, session: session)
+        XCTAssertEqual(reader1.pageCount, 1)
+        let img1 = try await reader1.readImageData(at: 0)
+        XCTAssertEqual(img1, fakeJpeg)
+
+        // 2) 传入 knownFileSize：直接跳过探测，0 次 HEAD 请求
+        let reader2 = try await RemoteZipArchiveReader.open(
+            url: testURL,
+            authHeader: nil,
+            knownFileSize: Int64(zipData.count),
+            session: session
+        )
+        XCTAssertEqual(reader2.pageCount, 1)
+    }
+}
+
+private final class PresignedNoHeadMockProtocol: URLProtocol {
+    static var payload: Data = Data()
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        if request.httpMethod == "HEAD" {
+            let resp = HTTPURLResponse(url: url, statusCode: 403, httpVersion: "HTTP/1.1", headerFields: nil)!
+            client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+
+        let data = Self.payload
+        if let rangeHeader = request.value(forHTTPHeaderField: "Range"),
+           rangeHeader.hasPrefix("bytes=") {
+            let spec = rangeHeader.dropFirst("bytes=".count)
+            let parts = spec.split(separator: "-")
+            let start = Int(parts[0]) ?? 0
+            let end = parts.count > 1 ? min(Int(parts[1]) ?? (data.count - 1), data.count - 1) : (data.count - 1)
+            let slice = data.subdata(in: start..<(end + 1))
+            let headers = [
+                "Content-Range": "bytes \(start)-\(end)/\(data.count)",
+                "Content-Length": "\(slice.count)"
+            ]
+            let resp = HTTPURLResponse(url: url, statusCode: 206, httpVersion: "HTTP/1.1", headerFields: headers)!
+            client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: slice)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Length": "\(data.count)"])!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

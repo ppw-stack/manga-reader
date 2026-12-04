@@ -934,18 +934,68 @@ struct ImmersiveReaderView: View {
                     .allowsHitTesting(false)
             }
 
-            VStack(spacing: 8) {
-                Text(volume.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(ThemeTokens.readerTextPrimary.opacity(0.85))
-                Text("第 \(pageNumber) / \(volume.totalPages) 页")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(ThemeTokens.readerTextSecondary)
+            if let err = remoteStreamError {
+                VStack(spacing: 14) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(ThemeTokens.statusWarning)
+                    Text("在线流式加载失败")
+                        .font(.headline)
+                        .foregroundStyle(ThemeTokens.readerTextPrimary)
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(ThemeTokens.readerTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+                    HStack(spacing: 12) {
+                        Button("重试加载") {
+                            remoteStreamError = nil
+                            openArchiveIfLocal()
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(ThemeTokens.readerAccentBlue, in: Capsule())
+
+                        if volume.remotePath != nil {
+                            Button("下载后打开") {
+                                downloadRemoteToTempAndOpen()
+                            }
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(.white.opacity(0.18), in: Capsule())
+                        }
+
+                        Button("关闭") {
+                            dismiss()
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ThemeTokens.readerTextPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.12), in: Capsule())
+                    }
+                }
+                .padding(20)
+                .background(ThemeTokens.readerHudSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal, 24)
+            } else {
+                VStack(spacing: 8) {
+                    Text(volume.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(ThemeTokens.readerTextPrimary.opacity(0.85))
+                    Text(volume.totalPages > 0 ? "第 \(pageNumber) / \(volume.totalPages) 页" : "正在连接云端解析目录...")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(ThemeTokens.readerTextSecondary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.black.opacity(0.45), in: Capsule())
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.black.opacity(0.45), in: Capsule())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -1429,12 +1479,18 @@ struct ImmersiveReaderView: View {
                         fileID: parsed.fileID
                     )
                     if fmt == "CBZ" || fmt == "ZIP" {
-                        let reader = try await RemoteZipArchiveReader.open(url: signedURL, authHeader: nil)
+                        let knownSize: Int64? = volume.fileSizeBytes > 0 ? volume.fileSizeBytes : nil
+                        let reader = try await RemoteZipArchiveReader.open(
+                            url: signedURL,
+                            authHeader: nil,
+                            knownFileSize: knownSize
+                        )
                         await MainActor.run {
                             remoteZipReader = reader
                             if reader.pageCount > 0 {
                                 volume.totalPages = reader.pageCount
-                                volume.currentPage = min(volume.currentPage, reader.pageCount)
+                                volume.currentPage = min(max(1, volume.currentPage), reader.pageCount)
+                                try? modelContext.save()
                             }
                             loadVisiblePages()
                         }
@@ -1556,14 +1612,19 @@ struct ImmersiveReaderView: View {
            let remoteURL = URL(string: remoteStr),
            (remoteURL.scheme == "http" || remoteURL.scheme == "https") {
             let authHeader = resolveRemoteAuthHeader()
+            let knownSize: Int64? = volume.fileSizeBytes > 0 ? volume.fileSizeBytes : nil
             Task {
                 do {
-                    let reader = try await RemoteZipArchiveReader.open(url: remoteURL, authHeader: authHeader)
+                    let reader = try await RemoteZipArchiveReader.open(
+                        url: remoteURL,
+                        authHeader: authHeader,
+                        knownFileSize: knownSize
+                    )
                     await MainActor.run {
                         remoteZipReader = reader
                         if reader.pageCount > 0 {
                             volume.totalPages = reader.pageCount
-                            volume.currentPage = min(volume.currentPage, reader.pageCount)
+                            volume.currentPage = min(max(1, volume.currentPage), reader.pageCount)
                         }
                         loadVisiblePages()
                     }
@@ -1571,6 +1632,52 @@ struct ImmersiveReaderView: View {
                     await MainActor.run {
                         remoteStreamError = error.localizedDescription
                     }
+                }
+            }
+        }
+    }
+
+    /// 兜底：流式 Range 失败时将远端文件整包下载至临时缓存并以本地解析器打开
+    private func downloadRemoteToTempAndOpen() {
+        guard let remoteStr = volume.remotePath else { return }
+        let fmt = volume.fileFormat.lowercased()
+        let ext = fmt.isEmpty ? "cbz" : fmt
+        remoteStreamError = nil
+
+        Task {
+            do {
+                let downloadURL: URL
+                let authHeader: String?
+                if let parsed = GuangYaPanURLCodec.parse(remoteStr) {
+                    downloadURL = try await GuangYaPanClient.shared.fetchDownloadURL(
+                        sourceID: parsed.sourceID,
+                        fileID: parsed.fileID
+                    )
+                    authHeader = nil
+                } else if let directURL = URL(string: remoteStr),
+                          (directURL.scheme == "http" || directURL.scheme == "https") {
+                    downloadURL = directURL
+                    authHeader = resolveRemoteAuthHeader()
+                } else {
+                    await MainActor.run { remoteStreamError = "当前源不支持整包下载回退" }
+                    return
+                }
+
+                let dest = try await DownloadManager.shared.download(
+                    from: downloadURL,
+                    suggestedFilename: "\(volume.id.uuidString).\(ext)",
+                    authHeader: authHeader,
+                    toTemporaryCache: true
+                )
+                await MainActor.run {
+                    volume.localCachePath = dest.path
+                    try? modelContext.save()
+                    openArchiveIfLocal()
+                    loadVisiblePages()
+                }
+            } catch {
+                await MainActor.run {
+                    remoteStreamError = error.localizedDescription
                 }
             }
         }

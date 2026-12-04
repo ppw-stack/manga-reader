@@ -398,6 +398,18 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
         struct PageCountJob: Sendable {
             let volumeID: UUID
             let remotePath: String
+            let fileSizeBytes: Int64
+        }
+
+        // 若作品缺少封面，顺带触发后台封面提取自愈
+        if series.coverCachePath == nil {
+            scheduleCoverExtraction(
+                sourceID: sourceID,
+                protocolType: proto,
+                username: username,
+                password: password,
+                context: context
+            )
         }
 
         let jobs: [PageCountJob] = series.sortedVolumes.compactMap { vol in
@@ -406,7 +418,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                   vol.fileFormat == "CBZ" || vol.fileFormat == "ZIP" else {
                 return nil
             }
-            return PageCountJob(volumeID: vol.id, remotePath: remotePath)
+            return PageCountJob(volumeID: vol.id, remotePath: remotePath, fileSizeBytes: vol.fileSizeBytes)
         }
         guard !jobs.isEmpty else { return }
 
@@ -422,6 +434,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                         let count = await Self.fetchRemotePageCount(
                             protocolType: proto,
                             remotePath: job.remotePath,
+                            knownFileSize: job.fileSizeBytes > 0 ? job.fileSizeBytes : nil,
                             username: username,
                             password: password
                         )
@@ -443,6 +456,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
     private static func fetchRemotePageCount(
         protocolType: SourceProtocol,
         remotePath: String,
+        knownFileSize: Int64?,
         username: String?,
         password: String?
     ) async -> Int? {
@@ -460,7 +474,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                 let auth: String? = (username != nil && password != nil)
                     ? WebDAVClient.makeBasicAuthHeader(username: username!, password: password!)
                     : nil
-                let reader = try await RemoteZipArchiveReader.open(url: url, authHeader: auth)
+                let reader = try await RemoteZipArchiveReader.open(url: url, authHeader: auth, knownFileSize: knownFileSize)
                 return reader.pageCount
             case .guangyapan:
                 guard let parsed = GuangYaPanURLCodec.parse(remotePath) else { return nil }
@@ -468,7 +482,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                     sourceID: parsed.sourceID,
                     fileID: parsed.fileID
                 )
-                let reader = try await RemoteZipArchiveReader.open(url: signedURL, authHeader: nil)
+                let reader = try await RemoteZipArchiveReader.open(url: signedURL, authHeader: nil, knownFileSize: knownFileSize)
                 return reader.pageCount
             default:
                 return nil
@@ -497,6 +511,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
             let volumeID: UUID
             let remotePath: String
             let fileFormat: String
+            let fileSizeBytes: Int64
         }
 
         let jobs: [CoverJob] = seriesList.compactMap { series in
@@ -510,7 +525,8 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                 seriesID: series.id,
                 volumeID: firstVol.id,
                 remotePath: remotePath,
-                fileFormat: firstVol.fileFormat
+                fileFormat: firstVol.fileFormat,
+                fileSizeBytes: firstVol.fileSizeBytes
             )
         }
 
@@ -530,6 +546,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                             await Self.extractRemoteCoverAndMetadata(
                                 protocolType: protocolType,
                                 remotePath: job.remotePath,
+                                knownFileSize: job.fileSizeBytes > 0 ? job.fileSizeBytes : nil,
                                 username: username,
                                 password: password,
                                 storage: storage
@@ -572,6 +589,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
     private static func extractRemoteCoverAndMetadata(
         protocolType: SourceProtocol,
         remotePath: String,
+        knownFileSize: Int64?,
         username: String?,
         password: String?,
         storage: StorageManager
@@ -600,7 +618,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                 let auth: String? = (username != nil && password != nil)
                     ? WebDAVClient.makeBasicAuthHeader(username: username!, password: password!)
                     : nil
-                let reader = try await RemoteZipArchiveReader.open(url: url, authHeader: auth)
+                let reader = try await RemoteZipArchiveReader.open(url: url, authHeader: auth, knownFileSize: knownFileSize)
                 pageCount = reader.pageCount
                 if reader.pageCount > 0 {
                     firstPageData = try? await reader.readImageData(at: 0)
@@ -612,7 +630,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
                     sourceID: parsed.sourceID,
                     fileID: parsed.fileID
                 )
-                let reader = try await RemoteZipArchiveReader.open(url: signedURL, authHeader: nil)
+                let reader = try await RemoteZipArchiveReader.open(url: signedURL, authHeader: nil, knownFileSize: knownFileSize)
                 pageCount = reader.pageCount
                 if reader.pageCount > 0 {
                     firstPageData = try? await reader.readImageData(at: 0)

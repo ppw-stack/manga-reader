@@ -59,13 +59,20 @@ public final class RemoteZipArchiveReader: @unchecked Sendable {
 
     public var pageCount: Int { imageEntries.count }
 
-    /// 打开远端 CBZ（仅通过 2 次小范围 HTTP Range 请求解析目录索引）
+    /// 打开远端 CBZ（仅通过 1~2 次小范围 HTTP Range 请求解析目录索引）
+    /// - Parameter knownFileSize: 若调用方已从网盘/目录列表得知文件大小，可直接传入跳过探测请求（兼容禁止 HEAD 的云盘签名直链）
     public static func open(
         url: URL,
         authHeader: String? = nil,
+        knownFileSize: Int64? = nil,
         session: URLSession = .shared
     ) async throws -> RemoteZipArchiveReader {
-        let totalSize = try await fetchFileSize(url: url, authHeader: authHeader, session: session)
+        let totalSize: Int64
+        if let knownFileSize, knownFileSize >= 22 {
+            totalSize = knownFileSize
+        } else {
+            totalSize = try await fetchFileSize(url: url, authHeader: authHeader, session: session)
+        }
         guard totalSize >= 22 else { throw RemoteZipError.invalidContentLength }
 
         let tailSize = min(totalSize, 65557)
@@ -176,35 +183,59 @@ public final class RemoteZipArchiveReader: @unchecked Sendable {
 
     // MARK: - HTTP Range Helpers
 
+    private static let defaultUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+
+    /// 优先使用 `GET Range: bytes=0-0` 探测总大小（兼容光鸭/OSS/COS/S3 等仅签发 GET 方法、拒绝 HEAD 的签名直链），失败时再回退 HEAD。
     private static func fetchFileSize(url: URL, authHeader: String?, session: URLSession) async throws -> Int64 {
-        var headReq = URLRequest(url: url)
+        var probeReq = URLRequest(url: url, timeoutInterval: 20)
+        probeReq.httpMethod = "GET"
+        probeReq.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        probeReq.setValue(defaultUserAgent, forHTTPHeaderField: "User-Agent")
+        if let authHeader { probeReq.setValue(authHeader, forHTTPHeaderField: "Authorization") }
+
+        var lastHTTPStatus: Int?
+        if let (_, probeResp) = try? await session.data(for: probeReq),
+           let http = probeResp as? HTTPURLResponse {
+            lastHTTPStatus = http.statusCode
+            if http.statusCode == 206,
+               let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
+               let slash = contentRange.lastIndex(of: "/"),
+               let total = Int64(contentRange[contentRange.index(after: slash)...].trimmingCharacters(in: .whitespaces)),
+               total > 0 {
+                return total
+            }
+            if http.statusCode == 200 {
+                if http.expectedContentLength > 0 {
+                    return http.expectedContentLength
+                }
+                if let lenStr = http.value(forHTTPHeaderField: "Content-Length"), let len = Int64(lenStr), len > 0 {
+                    return len
+                }
+            }
+        }
+
+        // 回退：发送 HEAD 获取 Content-Length
+        var headReq = URLRequest(url: url, timeoutInterval: 20)
         headReq.httpMethod = "HEAD"
+        headReq.setValue(defaultUserAgent, forHTTPHeaderField: "User-Agent")
         if let authHeader { headReq.setValue(authHeader, forHTTPHeaderField: "Authorization") }
 
         let (_, resp) = try await session.data(for: headReq)
         if let http = resp as? HTTPURLResponse {
-            if !(200...299).contains(http.statusCode) {
-                throw RemoteZipError.httpError(http.statusCode)
-            }
-            if http.expectedContentLength > 0 {
-                return http.expectedContentLength
-            }
-            if let lenStr = http.value(forHTTPHeaderField: "Content-Length"), let len = Int64(lenStr), len > 0 {
-                return len
+            if (200...299).contains(http.statusCode) {
+                if http.expectedContentLength > 0 {
+                    return http.expectedContentLength
+                }
+                if let lenStr = http.value(forHTTPHeaderField: "Content-Length"), let len = Int64(lenStr), len > 0 {
+                    return len
+                }
+            } else {
+                throw RemoteZipError.httpError(lastHTTPStatus ?? http.statusCode)
             }
         }
 
-        // 回退：发送 bytes=0-0 从 Content-Range 读取总长度
-        var probeReq = URLRequest(url: url)
-        probeReq.httpMethod = "GET"
-        probeReq.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        if let authHeader { probeReq.setValue(authHeader, forHTTPHeaderField: "Authorization") }
-        let (_, probeResp) = try await session.data(for: probeReq)
-        if let http = probeResp as? HTTPURLResponse,
-           let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
-           let slash = contentRange.lastIndex(of: "/"),
-           let total = Int64(contentRange[contentRange.index(after: slash)...]) {
-            return total
+        if let code = lastHTTPStatus, !(200...299).contains(code) {
+            throw RemoteZipError.httpError(code)
         }
         throw RemoteZipError.invalidContentLength
     }
@@ -215,15 +246,24 @@ public final class RemoteZipArchiveReader: @unchecked Sendable {
         authHeader: String?,
         session: URLSession
     ) async throws -> Data {
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, timeoutInterval: 30)
         req.httpMethod = "GET"
         req.setValue("bytes=\(range.lowerBound)-\(range.upperBound)", forHTTPHeaderField: "Range")
+        req.setValue(defaultUserAgent, forHTTPHeaderField: "User-Agent")
         if let authHeader { req.setValue(authHeader, forHTTPHeaderField: "Authorization") }
 
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse {
             guard http.statusCode == 206 || http.statusCode == 200 else {
                 throw RemoteZipError.httpError(http.statusCode)
+            }
+            // 若远端忽略 Range 返回了完整 200 响应体，按请求区间安全切片
+            let expectedCount = Int(range.upperBound - range.lowerBound + 1)
+            if http.statusCode == 200,
+               data.count > expectedCount,
+               Int(range.lowerBound) >= 0,
+               Int(range.upperBound) < data.count {
+                return data.subdata(in: Int(range.lowerBound)..<(Int(range.upperBound) + 1))
             }
         }
         return data
