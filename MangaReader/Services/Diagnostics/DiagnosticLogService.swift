@@ -46,7 +46,8 @@ public enum DiagnosticLogError: Error, LocalizedError, Equatable {
 public final class DiagnosticLogService: @unchecked Sendable {
     public static let shared = DiagnosticLogService()
 
-    public static let defaultUploadEndpoint = "https://<your-domain>/api/logs/upload"
+    /// 默认留空：开源版本不内置任何日志服务器，用户需自行填写上报地址。
+    public static let defaultUploadEndpoint = ""
     private static let endpointDefaultsKey = "diagnostic.log.upload.endpoint"
     private static let tokenKeychainAccount = "diagnostic_log_upload_token"
 

@@ -2,14 +2,16 @@
 
 本指南基于 **自有公网服务器（Docker Caddy + HTTPS）+ GitHub Actions / Mac 本地脚本 + SideStore + LocalDevVPN**，实现免付费 Apple 开发者账号（$99/年）、脱离数据线随时远程装包与更新。
 
+> 文中 `<>` 包裹的内容均为占位符，请替换为你自己的服务器、域名与路径。仓库不包含任何真实服务器地址或凭据。
+
 ---
 
-## 1. 服务器架构摘要（已配置）
+## 1. 服务器架构摘要（示例）
 
-- **HTTPS 入口**：`https://<your-domain>/<随机路径>/source.json`
-- **Caddy 容器**：`/mnt/docker/caddy`（`caddy-alidns:2`，自动通过 AliDNS 签发并续期 TLS 证书）
-- **文件挂载**：宿主机 `/mnt/docker/caddy/ios-ota` 以只读方式（`:ro`）挂载至容器 `/srv/ios-ota`
-- **最小权限部署账号**：`<deploy-user>`（仅对 `/mnt/docker/caddy/ios-ota` 具有读写权限，无 `sudo` 权限）
+- **HTTPS 入口**：`https://<your-domain>/<random-path>/source.json`
+- **Caddy 容器**：`<caddy-config-dir>`（示例：`/mnt/docker/caddy`；`caddy-alidns:2`，自动通过 AliDNS 签发并续期 TLS 证书）
+- **文件挂载**：宿主机 `<ios-ota-dir>`（示例：`/mnt/docker/caddy/ios-ota`）以只读方式（`:ro`）挂载至容器 `/srv/ios-ota`
+- **最小权限部署账号**：`<deploy-user>`（仅对 `<ios-ota-dir>` 具有读写权限，无 `sudo` 权限）
 - **缓存与清理策略**：`*.json` 与 `*.ipa` 返回 `Cache-Control: no-cache, no-store, must-revalidate`；每次发版自动保留最近 3 个历史 `.ipa`
 
 ---
@@ -23,11 +25,11 @@
 | `SERVER_HOST` | 公网服务器 IP 或域名 | `<your-server-ip-or-domain>` |
 | `SERVER_PORT` | SSH 端口 | `22` |
 | `SERVER_USER` | 最小权限部署用户名 | `<deploy-user>` |
-| `SERVER_SSH_KEY` | 专用部署私钥全文 | 在本机执行 `cat ~/.ssh/<your-ota-deploy-key>` 复制全部内容 |
+| `SERVER_SSH_KEY` | 专用部署私钥全文 | 在本机执行 `cat ~/.ssh/<your-<deploy-user>-key>` 复制全部内容 |
 | `SERVER_TARGET_DIR` | 服务器随机隔离目录绝对路径 | 查看本机 `.env.ota` 中的 `SERVER_TARGET_DIR` |
 | `OTA_BASE_URL` | 公网 HTTPS 访问基础路径 | 查看本机 `.env.ota` 中的 `OTA_BASE_URL` |
 
-> **安全提示**：`.env.ota` 已加入 `.gitignore`，请勿提交到 Git 仓库。
+> **安全提示**：`.env.ota` 已加入 `.gitignore`，请勿提交到 Git 仓库；私钥应使用专用部署账号并限制权限。
 
 ---
 
@@ -56,7 +58,7 @@
 
 ### 4.1 首次添加订阅源
 1. 保持 **LocalDevVPN 开启**，打开 **SideStore → Sources → 右上角 `+`**。
-2. 粘贴你的公网源地址 `https://<your-domain>/<随机路径>/source.json`（见本机 `.env.ota`）并确认。
+2. 粘贴你的公网源地址 `https://<your-domain>/<random-path>/source.json`（见本机 `.env.ota`）并确认。
 3. 在源列表中点击 **MangaReader → Get** 完成安装；安装后即可关闭 LocalDevVPN。
 
 ### 4.2 日常发版（二选一）

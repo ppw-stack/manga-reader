@@ -27,6 +27,18 @@ xcodegen generate
 open MangaReader.xcodeproj
 ```
 
+### 3. 配置签名（Fork 后必读）
+
+仓库不包含任何 Apple Developer Team ID。首次构建请在 Xcode 的 **Signing & Capabilities** 中选择你自己的 Team；命令行构建可通过构建设置传入，例如 `xcodebuild ... DEVELOPMENT_TEAM=你的TeamID`。
+
+如不希望沿用 `com.ppwstack.mangareader` 这个 Bundle ID，请同步修改 `project.yml` 的 `PRODUCT_BUNDLE_IDENTIFIER`、`MangaReader/Resources/Info.plist` 中的 URL Scheme，以及 `scripts/build-unsigned-ipa.sh` 里的 `BUNDLE_ID`。注意：更换 Bundle ID 会被系统视为新 App，无法覆盖升级已有安装。
+
+## 隐私与诊断日志
+
+- App 默认不向任何服务器上传数据；"一键上报诊断日志"必须由用户显式填写上报地址与上传 Token 后才会触发。
+- 日志在打包前会经过 `LogRedactor` 脱敏（隐藏密码、Token、Cookie 等），但设备型号、系统版本与滚动日志仍可能包含本地网络信息，分享前请自行确认。
+- 仓库不包含任何真实服务器地址、域名或凭据，`.env.ota.example` 仅提供占位符模板。OTA 部署请参考 [docs/ios-<deploy-user>.md](docs/ios-<deploy-user>.md)。
+
 ## 研发里程碑状态
 
 - [x] **Phase 1（MVP 本地闭环）**：Design System + 3 Tab 主框架 + 本地 CBZ/ZIP/PDF 导入 + `ComicInfo.xml` 解析 + 全屏深色 HUD 阅读器（互斥状态机、RTL 滑块、ImageIO 防 OOM、条漫切片）+ 存储管理与一键清缓存

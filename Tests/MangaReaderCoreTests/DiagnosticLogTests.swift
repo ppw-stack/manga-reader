@@ -98,7 +98,7 @@ final class DiagnosticLogTests: XCTestCase {
         }
 
         let result = try await service.uploadDiagnosticBundle(
-            endpointURLString: "https://<your-domain>/api/logs/upload",
+            endpointURLString: "https://logs.example.com/api/logs/upload",
             token: "test-token-xyz",
             userNote: "unit test",
             includeOSLog: false,
@@ -115,7 +115,7 @@ final class DiagnosticLogTests: XCTestCase {
 
         do {
             _ = try await service.uploadDiagnosticBundle(
-                endpointURLString: "https://<your-domain>/api/logs/upload",
+                endpointURLString: "https://logs.example.com/api/logs/upload",
                 token: "wrong-token",
                 includeOSLog: false,
                 session: session
@@ -128,7 +128,7 @@ final class DiagnosticLogTests: XCTestCase {
         // 3. Missing token path
         do {
             _ = try await service.uploadDiagnosticBundle(
-                endpointURLString: "https://<your-domain>/api/logs/upload",
+                endpointURLString: "https://logs.example.com/api/logs/upload",
                 token: "",
                 includeOSLog: false,
                 session: session

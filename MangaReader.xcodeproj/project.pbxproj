@@ -507,7 +507,6 @@
 				LastUpgradeCheck = 1500;
 				TargetAttributes = {
 					CDD81BEBD7A05156F9A7A11E = {
-						DevelopmentTeam = <your-team-id>;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -703,7 +702,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = <your-team-id>;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = MangaReader/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -724,7 +722,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = <your-team-id>;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = MangaReader/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

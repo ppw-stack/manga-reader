@@ -67,7 +67,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ppwstack.mangareader
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: <your-team-id>
+        # DEVELOPMENT_TEAM: 在此填入你自己的 Apple Developer Team ID，
+        # 或直接在 Xcode 的 Signing & Capabilities 中选择。
         INFOPLIST_FILE: MangaReader/Resources/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: true

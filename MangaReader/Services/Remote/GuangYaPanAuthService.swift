@@ -3,7 +3,7 @@ import CoreGraphics
 import CoreImage
 import CoreImage.CIFilterBuiltins
 
-/// 光鸭网盘加密凭据（对齐 upstream implementation 的 guangya_credential.py，存 Keychain）
+/// 光鸭网盘加密凭据（对齐上游 Python 实现的 guangya_credential.py，存 Keychain）
 public struct GuangYaPanCredential: Codable, Sendable, Equatable {
     public var accessToken: String
     public var refreshToken: String
@@ -90,7 +90,7 @@ public enum GuangYaPanAuthError: Error, LocalizedError, Equatable {
     }
 }
 
-/// 光鸭网盘原生认证服务（参考 upstream implementation：Device Code 扫码登录 + 4 步短信验证码登录 + Token 自动续期）
+/// 光鸭网盘原生认证服务（Device Code 扫码登录 + 4 步短信验证码登录 + Token 自动续期）
 public final class GuangYaPanAuthService: Sendable {
     public static let shared = GuangYaPanAuthService()
 

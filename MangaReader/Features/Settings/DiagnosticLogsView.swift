@@ -75,7 +75,7 @@ struct DiagnosticLogsView: View {
                         Text("上报接口地址")
                             .font(.caption)
                             .foregroundStyle(ThemeTokens.textSecondary)
-                        TextField("https://<your-domain>/api/logs/upload", text: $endpointURL)
+                        TextField("https://your-server.example.com/api/logs/upload", text: $endpointURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)

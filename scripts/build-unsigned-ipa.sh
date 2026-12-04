@@ -23,6 +23,7 @@ fi
 OTA_BASE_URL="${OTA_BASE_URL%/}"
 APP_NAME="MangaReader"
 BUNDLE_ID="com.ppwstack.mangareader"
+DEVELOPER_NAME="${DEVELOPER_NAME:-MangaReader}"
 IPA_NAME="${APP_NAME}-${VERSION}.ipa"
 DERIVED_DATA_DIR="${OUTPUT_DIR}/DerivedData"
 STAGE_DIR="$(mktemp -d)"
@@ -76,11 +77,11 @@ IPA_SIZE="$(stat -f%z "${OUTPUT_DIR}/${IPA_NAME}")"
 TODAY="$(date +%Y-%m-%d)"
 
 echo "==> Generating source.json..."
-python3 - "${OUTPUT_DIR}/source.json" "${VERSION}" "${BUILD_NUMBER}" "${TODAY}" "${IPA_NAME}" "${IPA_SIZE}" "${OTA_BASE_URL}" "${RELEASE_NOTES}" "${BUNDLE_ID}" <<'PY'
+python3 - "${OUTPUT_DIR}/source.json" "${VERSION}" "${BUILD_NUMBER}" "${TODAY}" "${IPA_NAME}" "${IPA_SIZE}" "${OTA_BASE_URL}" "${RELEASE_NOTES}" "${BUNDLE_ID}" "${DEVELOPER_NAME}" <<'PY'
 import json
 import sys
 
-out_path, version, build_number, today, ipa_name, ipa_size, base_url, notes, bundle_id = sys.argv[1:]
+out_path, version, build_number, today, ipa_name, ipa_size, base_url, notes, bundle_id, developer_name = sys.argv[1:]
 ipa_size_int = int(ipa_size)
 download_url = f"{base_url}/{ipa_name}"
 
@@ -92,7 +93,7 @@ source = {
         {
             "name": "MangaReader",
             "bundleIdentifier": bundle_id,
-            "developerName": "ppw-stack",
+            "developerName": developer_name,
             "subtitle": "个人漫画阅读器",
             "localizedDescription": notes,
             "iconURL": f"{base_url}/icon.png",
