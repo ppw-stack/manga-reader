@@ -18,6 +18,7 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
     var onAICompareChanged: ((Bool) -> Void)? = nil
     let onIndexChanged: (Int) -> Void
     let onSingleTapNormalized: (CGPoint) -> Void
+    var onReachedEndOfVolume: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -85,7 +86,8 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
                 goingForward = safeTarget > context.coordinator.displayedIndex
             }
             let targetVC = context.coordinator.makePageController(for: safeTarget)
-            let shouldAnimate = !context.coordinator.isTransitioning
+            let isAdjacentTurn = abs(safeTarget - context.coordinator.displayedIndex) == 1
+            let shouldAnimate = isAdjacentTurn && !context.coordinator.isTransitioning
             context.coordinator.displayedIndex = safeTarget
             context.coordinator.lastImageRevision = imageRevision
             context.coordinator.isTransitioning = shouldAnimate
@@ -117,6 +119,7 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
         var displayedIndex: Int = 0
         var lastImageRevision: Int = 0
         var isTransitioning: Bool = false
+        var lastEndSwitchTriggerAt: Date = .distantPast
 
         init(_ parent: ReaderPageCurlView) {
             self.parent = parent
@@ -135,13 +138,26 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
             return vc
         }
 
+        private func notifyEndOfVolumeIfNeeded() {
+            let now = Date()
+            guard now.timeIntervalSince(lastEndSwitchTriggerAt) > 1.2 else { return }
+            lastEndSwitchTriggerAt = now
+            DispatchQueue.main.async { [weak self] in
+                self?.parent.onReachedEndOfVolume?()
+            }
+        }
+
         func pageViewController(
             _ pageViewController: UIPageViewController,
             viewControllerBefore viewController: UIViewController
         ) -> UIViewController? {
             guard let vc = viewController as? CurlSinglePageViewController else { return nil }
             let nextIndex = parent.isRTL ? (vc.pageIndex + 1) : (vc.pageIndex - 1)
-            guard nextIndex >= 0, nextIndex < parent.totalCount else { return nil }
+            if nextIndex >= parent.totalCount {
+                if parent.isRTL { notifyEndOfVolumeIfNeeded() }
+                return nil
+            }
+            guard nextIndex >= 0 else { return nil }
             return makePageController(for: nextIndex)
         }
 
@@ -151,7 +167,11 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
         ) -> UIViewController? {
             guard let vc = viewController as? CurlSinglePageViewController else { return nil }
             let nextIndex = parent.isRTL ? (vc.pageIndex - 1) : (vc.pageIndex + 1)
-            guard nextIndex >= 0, nextIndex < parent.totalCount else { return nil }
+            if nextIndex >= parent.totalCount {
+                if !parent.isRTL { notifyEndOfVolumeIfNeeded() }
+                return nil
+            }
+            guard nextIndex >= 0 else { return nil }
             return makePageController(for: nextIndex)
         }
 

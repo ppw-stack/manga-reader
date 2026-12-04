@@ -50,6 +50,12 @@ struct ImmersiveReaderView: View {
     @Bindable var volume: ComicVolume
     var onSwitchVolume: ((ComicVolume) -> Void)? = nil
 
+    init(volume: ComicVolume, onSwitchVolume: ((ComicVolume) -> Void)? = nil) {
+        self._volume = Bindable(wrappedValue: volume)
+        self.onSwitchVolume = onSwitchVolume
+        self._currentDisplayIndex = State(initialValue: max(0, volume.currentPage - 1))
+    }
+
     @State private var overlayState: ReaderOverlayState = .hidden
     @State private var isLiveTextEnabled = false
     @State private var isTouchLocked = false
@@ -714,6 +720,26 @@ struct ImmersiveReaderView: View {
         )
     }
 
+    private func switchToNextVolumeIfAvailable() {
+        volume.isRead = true
+        persistReadingProgress(newPage: max(1, volume.totalPages))
+        if let nextVol = adjacentVolume(for: .nextVolume), let onSwitchVolume {
+            crossVolumeHapticToken += 1
+            GlobalToastCenter.shared.show(
+                icon: "book.pages.fill",
+                title: "已自动切换至下一卷：\(nextVol.title)",
+                duration: 2.5
+            )
+            onSwitchVolume(nextVol)
+        } else {
+            GlobalToastCenter.shared.show(
+                icon: "checkmark.circle.fill",
+                title: "已读完全部内容",
+                duration: 2.2
+            )
+        }
+    }
+
     private func goToNextPage() {
         if settings.layoutMode == .singlePage {
             let pages = displayPages
@@ -728,6 +754,8 @@ struct ImmersiveReaderView: View {
                 } else {
                     withAnimation(.easeOut(duration: 0.16), applyChange)
                 }
+            } else if currentDisplayIndex >= max(0, pages.count - 1) {
+                switchToNextVolumeIfAvailable()
             }
             return
         }
@@ -742,6 +770,8 @@ struct ImmersiveReaderView: View {
                     volume.currentPage = target
                 }
             }
+        } else {
+            switchToNextVolumeIfAvailable()
         }
     }
 
@@ -856,6 +886,9 @@ struct ImmersiveReaderView: View {
                 },
                 onSingleTapNormalized: { point in
                     handleSingleTap(normalizedPoint: point)
+                },
+                onReachedEndOfVolume: {
+                    switchToNextVolumeIfAvailable()
                 }
             )
             #else
