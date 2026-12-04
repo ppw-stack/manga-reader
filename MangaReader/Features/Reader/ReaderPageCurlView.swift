@@ -173,6 +173,9 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
                   let currentVC = pageViewController.viewControllers?.first as? CurlSinglePageViewController else {
                 return
             }
+            if !currentVC.hasImage, let resolved = parent.imageProvider(currentVC.pageIndex) {
+                currentVC.updateImage(resolved, backgroundColor: parent.backgroundColor)
+            }
             displayedIndex = currentVC.pageIndex
             parent.onIndexChanged(currentVC.pageIndex)
         }

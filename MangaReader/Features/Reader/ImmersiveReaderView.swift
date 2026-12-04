@@ -58,9 +58,8 @@ struct ImmersiveReaderView: View {
     @State private var showBookmarksSheet = false
     @State private var undoJumpOriginPage: Int?
     @State private var undoJumpTask: Task<Void, Never>?
-    @State private var preloadTask: Task<Void, Never>?
+    @State private var pageDecodeTasks: [Int: Task<Void, Never>] = [:]
     @State private var pageRenderRevision: Int = 0
-    @State private var inFlightDecodePages: Set<Int> = []
     @State private var loadingBarAnimating = false
     @State private var networkTracker = NetworkPathTracker()
     @State private var memoryWarningUntil: Date = .distantPast
@@ -456,7 +455,8 @@ struct ImmersiveReaderView: View {
             sleepTimerTask?.cancel()
             kavitaProgressSyncTask?.cancel()
             aiEnhanceTask?.cancel()
-            preloadTask?.cancel()
+            for task in pageDecodeTasks.values { task.cancel() }
+            pageDecodeTasks.removeAll()
             undoJumpTask?.cancel()
             syncKavitaProgressImmediately(page: volume.currentPage)
             recordReadingSessionIfAllowed()
@@ -1838,7 +1838,8 @@ struct ImmersiveReaderView: View {
         let beforeDecoded = decodedPages.count
         let beforeEnhanced = enhancedPages.count
         memoryWarningUntil = Date().addingTimeInterval(30)
-        preloadTask?.cancel()
+        for task in pageDecodeTasks.values { task.cancel() }
+        pageDecodeTasks.removeAll()
         aiEnhanceTask?.cancel()
         aiEnhanceTask = nil
         aiInferenceProgress = nil
@@ -1860,19 +1861,8 @@ struct ImmersiveReaderView: View {
         let budget = evaluateCurrentPreloadBudget()
         evictOutOfWindowPages(using: budget)
 
-        let pagesToLoad = settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage]
-        for page in pagesToLoad {
-            ensurePageDecoded(pageNumber: page)
-        }
-        triggerSuperResolutionForVisiblePages(budget: budget)
-
-        // 统一可取消的动态优先级后台预加载，覆盖全格式（ZIP / PDF / RAR / SMB / WebDAV / 光鸭 / Kavita）
-        preloadTask?.cancel()
+        let visiblePages = settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage]
         let idx = max(0, volume.currentPage - 1)
-        let volID = volume.id.uuidString
-        let autoCrop = settings.autoCropBorders
-        let tolerance = settings.cropTolerance
-        let cropTag = autoCrop ? Int((tolerance * 100).rounded()) : -1
 
         let activeTotalCount: Int
         if let r = zipReader { activeTotalCount = r.pageCount }
@@ -1881,98 +1871,35 @@ struct ImmersiveReaderView: View {
         else if let r = smbZipReader { activeTotalCount = r.pageCount }
         else if let r = remoteZipReader { activeTotalCount = r.pageCount }
         else if let r = kavitaReader { activeTotalCount = r.pageCount }
-        else { return }
+        else { activeTotalCount = 0 }
 
-        let indices = PagePreloadCache.prioritizedPreloadIndices(
-            around: idx,
-            totalPages: activeTotalCount,
-            ahead: budget.ahead,
-            behind: budget.behind
-        )
-        guard !indices.isEmpty else { return }
+        let preloadPages: [Int]
+        if activeTotalCount > 0 {
+            preloadPages = PagePreloadCache.prioritizedPreloadIndices(
+                around: idx,
+                totalPages: activeTotalCount,
+                ahead: budget.ahead,
+                behind: budget.behind
+            ).map { $0 + 1 }
+        } else {
+            preloadPages = []
+        }
 
-        let localZip = zipReader
-        let localPdf = pdfReader
-        let localRar = rarReader
-        let smb = smbZipReader
-        let remote = remoteZipReader
-        let kavita = kavitaReader
-        let cache = preloadCache
+        // 仅取消滑出新窗口的在途任务；仍在窗口内（尤其是刚翻到的 +1 页）的下载/解码继续无中断完成，杜绝翻页重启转圈
+        let desiredPages = Set(visiblePages).union(preloadPages)
+        for (pageNum, task) in pageDecodeTasks where !desiredPages.contains(pageNum) {
+            task.cancel()
+            pageDecodeTasks.removeValue(forKey: pageNum)
+        }
 
-        preloadTask = Task.detached(priority: .utility) {
-            for pageIdx in indices {
-                guard !Task.isCancelled else { return }
-                let pageNum = pageIdx + 1
-                let key = "\(volID)_\(pageIdx)_c\(cropTag)"
+        for page in visiblePages {
+            ensurePageDecoded(pageNumber: page, priority: .userInitiated)
+        }
+        triggerSuperResolutionForVisiblePages(budget: budget)
 
-                if let cached = cache.image(forKey: key) {
-                    await MainActor.run {
-                        if decodedPages[pageNum] == nil {
-                            decodedPages[pageNum] = cached
-                            pageRenderRevision += 1
-                        }
-                        if settings.aiSuperResEnabled && aiEnhanceTask == nil && enhancedPages[pageNum] == nil {
-                            triggerSuperResolutionForVisiblePages()
-                        }
-                    }
-                    continue
-                }
-
-                let rawCG: CGImage?
-                if let localZip {
-                    rawCG = autoreleasepool {
-                        guard let data = try? localZip.readImageData(at: pageIdx) else { return nil }
-                        return ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
-                    }
-                } else if let localPdf {
-                    rawCG = autoreleasepool {
-                        try? localPdf.renderPage(at: pageIdx, maxPixelSize: 2400)
-                    }
-                } else if let localRar {
-                    rawCG = autoreleasepool {
-                        guard let data = try? localRar.readImageData(at: pageIdx) else { return nil }
-                        return ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
-                    }
-                } else if let smb {
-                    if let data = try? await smb.readImageData(at: pageIdx) {
-                        rawCG = ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
-                    } else {
-                        rawCG = nil
-                    }
-                } else if let remote {
-                    if let data = try? await remote.readImageData(at: pageIdx) {
-                        rawCG = ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
-                    } else {
-                        rawCG = nil
-                    }
-                } else if let kavita {
-                    if let data = try? await kavita.readImageData(at: pageIdx) {
-                        rawCG = ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
-                    } else {
-                        rawCG = nil
-                    }
-                } else {
-                    rawCG = nil
-                }
-
-                guard !Task.isCancelled, let raw = rawCG else { continue }
-                let isWide = WideSpreadSplitPlanner.isWideSpread(width: raw.width, height: raw.height)
-                let processed = autoCrop ? BorderCropDetector.cropBorders(from: raw, tolerance: tolerance) : raw
-                // 缓存最终去白边后的图像，后续命中 0ms 零主线程像素计算
-                cache.store(processed, forKey: key)
-
-                await MainActor.run {
-                    if isWide { widePageIndices.insert(pageNum) }
-                    if decodedPages[pageNum] == nil {
-                        decodedPages[pageNum] = processed
-                        pageRenderRevision += 1
-                    }
-                    // 若开启 AI 超分且当前无正在进行的推理任务，顺势触发后台预推理
-                    if settings.aiSuperResEnabled && aiEnhanceTask == nil && enhancedPages[pageNum] == nil {
-                        triggerSuperResolutionForVisiblePages()
-                    }
-                }
-            }
+        // +1 页走 .userInitiated 高优解码，其余预加载页走 .medium 并发解码，彻底消除单线程 .utility 队列阻塞
+        for (offset, pageNum) in preloadPages.enumerated() {
+            ensurePageDecoded(pageNumber: pageNum, priority: offset == 0 ? .userInitiated : .medium)
         }
     }
 
@@ -1996,7 +1923,7 @@ struct ImmersiveReaderView: View {
         }
     }
 
-    private func ensurePageDecoded(pageNumber: Int) {
+    private func ensurePageDecoded(pageNumber: Int, priority: TaskPriority = .userInitiated) {
         if decodedPages[pageNumber] != nil { return }
         let idx = max(0, pageNumber - 1)
         let key = pageCacheKey(forPageIndex: idx)
@@ -2011,9 +1938,8 @@ struct ImmersiveReaderView: View {
             return
         }
 
-        // 去重：避免同一页被并发重复解码
-        guard !inFlightDecodePages.contains(pageNumber) else { return }
-        inFlightDecodePages.insert(pageNumber)
+        // 去重：若该页已在下载/解码中，直接复用在途任务，绝不取消重启
+        guard pageDecodeTasks[pageNumber] == nil else { return }
 
         let autoCrop = settings.autoCropBorders
         let tolerance = settings.cropTolerance
@@ -2028,8 +1954,12 @@ struct ImmersiveReaderView: View {
         let decodeStart = Date()
         let isRemoteDecode = (localZip == nil && localPdf == nil && localRar == nil)
 
-        // 全部本地/远程解压、降采样与去白边均在后台高优线程完成，彻底不阻塞主线程 UI
-        Task.detached(priority: .userInitiated) {
+        // 全部本地/远程解压、降采样与去白边均在后台线程完成，彻底不阻塞主线程 UI
+        pageDecodeTasks[pageNumber] = Task.detached(priority: priority) {
+            guard !Task.isCancelled else {
+                await MainActor.run { _ = pageDecodeTasks.removeValue(forKey: pageNumber) }
+                return
+            }
             let rawCG: CGImage?
             if let localZip, idx < localZip.pageCount {
                 rawCG = autoreleasepool {
@@ -2069,7 +1999,7 @@ struct ImmersiveReaderView: View {
 
             let finalImg: CGImage?
             let isWide: Bool
-            if let raw = rawCG {
+            if !Task.isCancelled, let raw = rawCG {
                 isWide = WideSpreadSplitPlanner.isWideSpread(width: raw.width, height: raw.height)
                 let processed = autoCrop ? BorderCropDetector.cropBorders(from: raw, tolerance: tolerance) : raw
                 cache.store(processed, forKey: key)
@@ -2080,16 +2010,18 @@ struct ImmersiveReaderView: View {
             }
 
             await MainActor.run {
-                inFlightDecodePages.remove(pageNumber)
-                if isRemoteDecode {
+                pageDecodeTasks.removeValue(forKey: pageNumber)
+                if isRemoteDecode && !Task.isCancelled {
                     let ms = Int(Date().timeIntervalSince(decodeStart) * 1000)
                     recentFetchLatencyMs = recentFetchLatencyMs == 0 ? ms : (recentFetchLatencyMs * 2 + ms) / 3
                 }
-                guard let finalImg else { return }
+                guard !Task.isCancelled, let finalImg else { return }
                 if isWide { widePageIndices.insert(pageNumber) }
                 decodedPages[pageNumber] = finalImg
                 pageRenderRevision += 1
-                triggerSuperResolutionForVisiblePages()
+                if pageNumber == volume.currentPage || (settings.aiSuperResEnabled && aiEnhanceTask == nil && enhancedPages[pageNumber] == nil) {
+                    triggerSuperResolutionForVisiblePages()
+                }
             }
         }
     }
