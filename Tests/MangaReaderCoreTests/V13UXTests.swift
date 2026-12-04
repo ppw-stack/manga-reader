@@ -87,13 +87,23 @@ final class V13UXTests: XCTestCase {
             .aiOriginalCompare
         )
 
-        // 纯净阅读态（放大镜已移除）-> 禁用长按
+        // 纯净阅读态开启 AI 超分 -> 直接长按对比原图；关闭超分 -> 禁用长按
         XCTAssertEqual(
             ReaderGestureArbitrator.resolveLongPressMode(
                 isTouchLocked: false,
                 isLiveTextEnabled: false,
                 isAIDrawerExpanded: false,
                 isAISuperResEnabled: true,
+                isOverlayHidden: true
+            ),
+            .aiOriginalCompare
+        )
+        XCTAssertEqual(
+            ReaderGestureArbitrator.resolveLongPressMode(
+                isTouchLocked: false,
+                isLiveTextEnabled: false,
+                isAIDrawerExpanded: false,
+                isAISuperResEnabled: false,
                 isOverlayHidden: true
             ),
             .disabled
@@ -206,5 +216,78 @@ final class V13UXTests: XCTestCase {
             keepAhead: 3
         )
         XCTAssertEqual(evicted.sorted(), [5, 7, 14, 20])
+    }
+
+    // MARK: - 真·动态自适应预加载策略 (os_proc_available_memory + 单页体积 + 网络/发热)
+
+    func testDynamicPreloadScalesWithAvailableMemoryAndPageSize() {
+        // 充裕可用内存 (1.6 GB) + 本地小页 (12 MB) -> 内存上限 8，本地基础 ahead=6，快翻+1=7
+        let generous = DynamicPreloadPolicy.evaluate(PreloadEnvironment(
+            availableMemoryBytes: 1600 * 1024 * 1024,
+            averageDecodedPageBytes: 12 * 1024 * 1024,
+            averageEnhancedPageBytes: 18 * 1024 * 1024,
+            networkKind: .local,
+            thermalLevel: .nominal,
+            isFastTurning: true
+        ))
+        XCTAssertEqual(generous.memoryDecodeCeiling, 8)
+        XCTAssertEqual(generous.ahead, 7)
+        XCTAssertEqual(generous.aiLookahead, 2)
+
+        // 紧张可用内存 (200 MB) + 4x 大超分页 (40 MB) -> 200*0.25=50MB，仅允许 2~3 页解码、0 页 AI 预推理
+        let tight = DynamicPreloadPolicy.evaluate(PreloadEnvironment(
+            availableMemoryBytes: 200 * 1024 * 1024,
+            averageDecodedPageBytes: 20 * 1024 * 1024,
+            averageEnhancedPageBytes: 40 * 1024 * 1024,
+            networkKind: .local
+        ))
+        XCTAssertEqual(tight.memoryDecodeCeiling, 2)
+        XCTAssertEqual(tight.ahead, 2)
+        XCTAssertEqual(tight.memoryAICeiling, 0)
+        XCTAssertEqual(tight.aiLookahead, 0)
+    }
+
+    func testDynamicPreloadRespectsNetworkThermalLowPowerAndMemoryWarning() {
+        // 蜂窝流畅 (<400ms) -> ahead=2；蜂窝慢网 (>400ms) -> ahead=3
+        let fastCell = DynamicPreloadPolicy.evaluate(PreloadEnvironment(
+            availableMemoryBytes: 1200 * 1024 * 1024,
+            networkKind: .cellular,
+            recentFetchLatencyMs: 250
+        ))
+        XCTAssertEqual(fastCell.ahead, 2)
+
+        let slowCell = DynamicPreloadPolicy.evaluate(PreloadEnvironment(
+            availableMemoryBytes: 1200 * 1024 * 1024,
+            networkKind: .cellular,
+            recentFetchLatencyMs: 900
+        ))
+        XCTAssertEqual(slowCell.ahead, 3)
+
+        // 系统低数据模式 -> ahead=1, aiLookahead<=1
+        let constrained = DynamicPreloadPolicy.evaluate(PreloadEnvironment(
+            availableMemoryBytes: 1200 * 1024 * 1024,
+            networkKind: .constrained
+        ))
+        XCTAssertEqual(constrained.ahead, 1)
+        XCTAssertLessThanOrEqual(constrained.aiLookahead, 1)
+
+        // 机身严重发热 / 低电量 -> 暂停 AI 后台预推理 (0)
+        let hot = DynamicPreloadPolicy.evaluate(PreloadEnvironment(
+            availableMemoryBytes: 1200 * 1024 * 1024,
+            networkKind: .wifi,
+            thermalLevel: .serious
+        ))
+        XCTAssertEqual(hot.aiLookahead, 0)
+        XCTAssertLessThanOrEqual(hot.ahead, 2)
+
+        // 内存警告 30s 保护态 -> 强制最小窗口
+        let warn = DynamicPreloadPolicy.evaluate(PreloadEnvironment(
+            availableMemoryBytes: 1200 * 1024 * 1024,
+            networkKind: .local,
+            isUnderMemoryPressure: true
+        ))
+        XCTAssertEqual(warn.ahead, 1)
+        XCTAssertEqual(warn.aiLookahead, 0)
+        XCTAssertEqual(warn.reason, "memory_warning_guard")
     }
 }

@@ -144,4 +144,47 @@ final class MetadataScraperTests: XCTestCase {
             )
         )
     }
+
+    func testMangaDexSearchParsingPreferringChineseTitleAndCover() throws {
+        let json = """
+        {
+          "data": [
+            {
+              "id": "e660da42-375c-4fca-80f1-1afbe5342b8f",
+              "attributes": {
+                "title": { "ja-ro": "Fool Night" },
+                "altTitles": [
+                  { "zh": "愚者之夜" },
+                  { "ja": "フールナイト" }
+                ],
+                "description": {
+                  "en": "In a dark future...",
+                  "zh": "百年前被厚云笼罩的世界。"
+                },
+                "status": "ongoing",
+                "year": 2020,
+                "tags": [
+                  { "attributes": { "name": { "en": "Sci-Fi", "zh": "科幻" } } },
+                  { "attributes": { "name": { "en": "Mystery" } } }
+                ]
+              },
+              "relationships": [
+                { "type": "author", "attributes": { "name": "安田佳澄" } },
+                { "type": "cover_art", "attributes": { "fileName": "cover1.jpg" } }
+              ]
+            }
+          ]
+        }
+        """
+        let list = try MangaDexMetadataParser.parseSearchResponse(Data(json.utf8))
+        XCTAssertEqual(list.count, 1)
+        XCTAssertEqual(list[0].provider, .mangadex)
+        XCTAssertEqual(list[0].title, "愚者之夜")
+        XCTAssertEqual(list[0].originalTitle, "フールナイト")
+        XCTAssertEqual(list[0].author, "安田佳澄")
+        XCTAssertEqual(list[0].summary, "百年前被厚云笼罩的世界。")
+        XCTAssertEqual(list[0].isOngoing, true)
+        XCTAssertEqual(list[0].tags, ["科幻", "Mystery", "2020年"])
+        XCTAssertEqual(list[0].coverURL, "https://uploads.mangadex.org/covers/e660da42-375c-4fca-80f1-1afbe5342b8f/cover1.jpg.512.jpg")
+    }
 }

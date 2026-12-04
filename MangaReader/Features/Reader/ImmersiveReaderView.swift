@@ -62,6 +62,12 @@ struct ImmersiveReaderView: View {
     @State private var pageRenderRevision: Int = 0
     @State private var inFlightDecodePages: Set<Int> = []
     @State private var loadingBarAnimating = false
+    @State private var networkTracker = NetworkPathTracker()
+    @State private var memoryWarningUntil: Date = .distantPast
+    @State private var lastPageTurnAt: Date = .distantPast
+    @State private var isFastTurning = false
+    @State private var recentFetchLatencyMs: Int = 0
+    @State private var lastLoggedBudget: PreloadBudget?
     @State private var crossVolumePullState: CrossVolumePullState = .idle
     @State private var crossVolumePullEdge: HorizontalEdge = .leading
     @State private var crossVolumeDragOffset: CGFloat = 0
@@ -73,8 +79,10 @@ struct ImmersiveReaderView: View {
 
     @State private var decodedPages: [Int: CGImage] = [:]
     @State private var enhancedPages: [Int: CGImage] = [:]
-    @State private var aiInferenceProgress: (done: Int, total: Int)?
+    @State private var aiInferenceProgress: (page: Int, done: Int, total: Int)?
     @State private var aiEnhanceTask: Task<Void, Never>?
+    @State private var aiEnhanceGeneration: Int = 0
+    @State private var offlineUpscaleMarker: OfflineUpscaleMarker?
     @State private var widePageIndices: Set<Int> = []
     @State private var currentDisplayIndex: Int = 0
     @State private var temporarilyViewingFullSpread = false
@@ -149,7 +157,7 @@ struct ImmersiveReaderView: View {
             isTouchLocked: isTouchLocked,
             isLiveTextEnabled: isLiveTextEnabled,
             isAIDrawerExpanded: overlayState == .drawer(.aiSuperRes),
-            isAISuperResEnabled: settings.aiSuperResEnabled,
+            isAISuperResEnabled: settings.aiSuperResEnabled && offlineUpscaleMarker == nil,
             isOverlayHidden: overlayState == .hidden
         )
     }
@@ -429,6 +437,7 @@ struct ImmersiveReaderView: View {
         .onAppear {
             sessionStartDate = Date()
             sessionPagesTurned = 0
+            networkTracker.start()
             applyKeepScreenAwake(settings.keepScreenAwake)
             openArchiveIfLocal()
             syncDisplayIndexToPhysicalPage(volume.currentPage)
@@ -440,6 +449,7 @@ struct ImmersiveReaderView: View {
             if settings.autoScrollActive { restartAutoScrollTimer() }
         }
         .onDisappear {
+            networkTracker.stop()
             applyKeepScreenAwake(false)
             autoScrollTask?.cancel()
             sleepTimerTask?.cancel()
@@ -451,11 +461,19 @@ struct ImmersiveReaderView: View {
             recordReadingSessionIfAllowed()
             syncThirdPartyTrackingOnExit()
         }
+        #if canImport(UIKit)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            handleSystemMemoryWarning()
+        }
+        #endif
         .onChange(of: settings.keepScreenAwake) { _, awake in
             applyKeepScreenAwake(awake)
         }
         .onChange(of: volume.currentPage) { oldPage, newPage in
             if oldPage != newPage {
+                let now = Date()
+                isFastTurning = now.timeIntervalSince(lastPageTurnAt) < 1.8
+                lastPageTurnAt = now
                 sessionPagesTurned += 1
                 temporarilyViewingFullSpread = false
                 if let undoTarget = undoJumpOriginPage, newPage != undoTarget {
@@ -798,6 +816,7 @@ struct ImmersiveReaderView: View {
                 currentIndex: currentDisplayIndex,
                 isRTL: isRTL,
                 isTouchLocked: isTouchLocked,
+                isAICompareAllowed: activeLongPressMode == .aiOriginalCompare,
                 backgroundColor: UIColor(ThemeTokens.readerCanvasColor(for: settings.canvasTheme)),
                 imageRevision: revision,
                 imageProvider: { idx in
@@ -810,6 +829,12 @@ struct ImmersiveReaderView: View {
                     Task { @MainActor in
                         ensurePageDecoded(pageNumber: phys)
                     }
+                },
+                onAICompareChanged: { comparing in
+                    if comparing && !isComparingOriginal {
+                        aiCompareHapticToken += 1
+                    }
+                    isComparingOriginal = comparing
                 },
                 onIndexChanged: { newIdx in
                     guard newIdx >= 0, newIdx < pages.count else { return }
@@ -841,6 +866,7 @@ struct ImmersiveReaderView: View {
                 image: uiImg,
                 isLiveTextEnabled: isLiveTextEnabled,
                 isTouchLocked: isTouchLocked,
+                isAICompareAllowed: activeLongPressMode == .aiOriginalCompare,
                 onSingleTapNormalized: { point in
                     handleSingleTap(normalizedPoint: point)
                 },
@@ -856,6 +882,12 @@ struct ImmersiveReaderView: View {
                     } else {
                         isRTL ? goToPreviousPage() : goToNextPage()
                     }
+                },
+                onAICompareChanged: { comparing in
+                    if comparing && !isComparingOriginal {
+                        aiCompareHapticToken += 1
+                    }
+                    isComparingOriginal = comparing
                 }
             )
         } else {
@@ -1024,7 +1056,12 @@ struct ImmersiveReaderView: View {
         return VStack {
             HStack {
                 HStack(spacing: 5) {
-                    if let prog = aiInferenceProgress, !isReady {
+                    if let marker = offlineUpscaleMarker {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("离线超分 · \(marker.modelDisplayName)")
+                            .font(.system(size: 11, weight: .bold))
+                    } else if let prog = aiInferenceProgress, prog.page == volume.currentPage, !isReady {
                         ProgressView()
                             .scaleEffect(0.65)
                             .tint(.white)
@@ -1043,7 +1080,9 @@ struct ImmersiveReaderView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(
-                    (isComparingOriginal ? Color.black.opacity(0.7) : ThemeTokens.readerAccentAI.opacity(0.88)),
+                    (isComparingOriginal
+                     ? Color.black.opacity(0.7)
+                     : (offlineUpscaleMarker != nil ? ThemeTokens.statusSuccess.opacity(0.88) : ThemeTokens.readerAccentAI.opacity(0.88))),
                     in: Capsule()
                 )
                 .padding(.top, overlayState == .hidden ? 54 : 112)
@@ -1052,7 +1091,7 @@ struct ImmersiveReaderView: View {
             }
             Spacer()
 
-            if overlayState == .drawer(.aiSuperRes) {
+            if overlayState == .hidden && isReady && offlineUpscaleMarker == nil {
                 HStack {
                     Spacer()
                     Text("长按画面对比原图")
@@ -1342,6 +1381,21 @@ struct ImmersiveReaderView: View {
                 }
 
             case .aiSuperRes:
+                if let marker = offlineUpscaleMarker {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundStyle(ThemeTokens.statusSuccess)
+                        Text("本卷已完成离线全量超分（\(marker.modelDisplayName) · \(marker.outputFormat.shortBadge)），阅读时免实时计算")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(ThemeTokens.readerTextPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(ThemeTokens.statusSuccess.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+                }
+
                 HStack {
                     Label("端侧 Core ML 超分 (Real-CUGAN)", systemImage: "sparkles")
                         .font(.system(size: 15, weight: .bold))
@@ -1457,6 +1511,10 @@ struct ImmersiveReaderView: View {
             case .zip:
                 if let reader = try? ZipArchiveReader(url: url) {
                     zipReader = reader
+                    offlineUpscaleMarker = OfflineSuperResolutionService.readUpscaleMarker(at: url)
+                    if offlineUpscaleMarker != nil {
+                        AppLogger.info(.ai, "reader detected offline upscaled volume=\(volume.title), skipping realtime AI")
+                    }
                     if reader.pageCount > 0 && volume.totalPages != reader.pageCount {
                         volume.totalPages = reader.pageCount
                         volume.currentPage = min(volume.currentPage, reader.pageCount)
@@ -1713,16 +1771,94 @@ struct ImmersiveReaderView: View {
         return WebDAVClient.makeBasicAuthHeader(username: username, password: password)
     }
 
+    private var isLocalReadingSource: Bool {
+        zipReader != nil || pdfReader != nil || rarReader != nil
+    }
+
+    private func evaluateCurrentPreloadBudget() -> PreloadBudget {
+        let availMem = DynamicPreloadPolicy.currentAvailableMemoryBytes()
+        let avgDecodedBytes: Int
+        if !decodedPages.isEmpty {
+            let total = decodedPages.values.reduce(0) { $0 + ($1.bytesPerRow * $1.height) }
+            avgDecodedBytes = max(1 * 1024 * 1024, total / decodedPages.count)
+        } else {
+            avgDecodedBytes = 16 * 1024 * 1024
+        }
+
+        let avgAIBytes: Int
+        if !enhancedPages.isEmpty {
+            let total = enhancedPages.values.reduce(0) { $0 + ($1.bytesPerRow * $1.height) }
+            avgAIBytes = max(2 * 1024 * 1024, total / enhancedPages.count)
+        } else {
+            avgAIBytes = 18 * 1024 * 1024
+        }
+
+        let netKind = networkTracker.currentKind(isLocalSource: isLocalReadingSource)
+        let thermal = PreloadThermalLevel.current()
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let memWarn = Date() < memoryWarningUntil
+
+        let env = PreloadEnvironment(
+            availableMemoryBytes: availMem,
+            averageDecodedPageBytes: avgDecodedBytes,
+            averageEnhancedPageBytes: avgAIBytes,
+            networkKind: netKind,
+            thermalLevel: thermal,
+            isLowPowerMode: lowPower,
+            isDoublePageMode: settings.layoutMode == .doublePage,
+            isFastTurning: isFastTurning,
+            recentFetchLatencyMs: recentFetchLatencyMs,
+            isUnderMemoryPressure: memWarn
+        )
+        let budget = DynamicPreloadPolicy.evaluate(env)
+
+        // 仅在预算发生变化时写一条结构化诊断日志，便于上传分析且不刷屏
+        if budget != lastLoggedBudget {
+            lastLoggedBudget = budget
+            let availMB = Int(availMem / (1024 * 1024))
+            let decMB = String(format: "%.1f", Double(avgDecodedBytes) / (1024 * 1024))
+            let aiMB = String(format: "%.1f", Double(avgAIBytes) / (1024 * 1024))
+            AppLogger.info(
+                .reader,
+                "preload budget updated: ahead=\(budget.ahead) behind=\(budget.behind) aiLookahead=\(budget.aiLookahead) memCap=(\(budget.memoryDecodeCeiling),\(budget.memoryAICeiling)) keepDec=[-\(budget.keepDecodedBehind),+\(budget.keepDecodedAhead)] keepAI=[-\(budget.keepEnhancedBehind),+\(budget.keepEnhancedAhead)] reason=\(budget.reason) | availMemMB=\(availMB) avgDecMB=\(decMB) avgAIMB=\(aiMB) net=\(netKind.rawValue) latencyMs=\(recentFetchLatencyMs) thermal=\(thermal.rawValue) lowPower=\(lowPower) fastTurn=\(isFastTurning) memWarn=\(memWarn)"
+            )
+        }
+        return budget
+    }
+
+    private func handleSystemMemoryWarning() {
+        let beforeDecoded = decodedPages.count
+        let beforeEnhanced = enhancedPages.count
+        memoryWarningUntil = Date().addingTimeInterval(30)
+        preloadTask?.cancel()
+        aiEnhanceTask?.cancel()
+        aiEnhanceTask = nil
+        aiInferenceProgress = nil
+        preloadCache.removeAll()
+
+        let keepPages = Set(settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage])
+        decodedPages = decodedPages.filter { keepPages.contains($0.key) }
+        enhancedPages = enhancedPages.filter { keepPages.contains($0.key) }
+
+        let availMB = Int(DynamicPreloadPolicy.currentAvailableMemoryBytes() / (1024 * 1024))
+        AppLogger.warning(
+            .reader,
+            "system memory warning: evicted decoded \(beforeDecoded)->\(decodedPages.count), enhanced \(beforeEnhanced)->\(enhancedPages.count), availMemMB=\(availMB), entering 30s guard"
+        )
+        _ = evaluateCurrentPreloadBudget()
+    }
+
     private func loadVisiblePages() {
-        evictOutOfWindowPages()
+        let budget = evaluateCurrentPreloadBudget()
+        evictOutOfWindowPages(using: budget)
 
         let pagesToLoad = settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage]
         for page in pagesToLoad {
             ensurePageDecoded(pageNumber: page)
         }
-        triggerSuperResolutionForVisiblePages()
+        triggerSuperResolutionForVisiblePages(budget: budget)
 
-        // 统一可取消的优先级后台预加载（优先 +1, +2, +3，再 -1），覆盖全格式（ZIP / PDF / RAR / SMB / WebDAV / 光鸭 / Kavita）
+        // 统一可取消的动态优先级后台预加载，覆盖全格式（ZIP / PDF / RAR / SMB / WebDAV / 光鸭 / Kavita）
         preloadTask?.cancel()
         let idx = max(0, volume.currentPage - 1)
         let volID = volume.id.uuidString
@@ -1742,8 +1878,8 @@ struct ImmersiveReaderView: View {
         let indices = PagePreloadCache.prioritizedPreloadIndices(
             around: idx,
             totalPages: activeTotalCount,
-            ahead: 3,
-            behind: 1
+            ahead: budget.ahead,
+            behind: budget.behind
         )
         guard !indices.isEmpty else { return }
 
@@ -1832,12 +1968,22 @@ struct ImmersiveReaderView: View {
         }
     }
 
-    private func evictOutOfWindowPages() {
+    private func evictOutOfWindowPages(using budget: PreloadBudget) {
         let cur = volume.currentPage
-        for p in PagePreloadCache.evictablePages(existingPages: decodedPages.keys, around: cur, keepBehind: 6, keepAhead: 6) {
+        for p in PagePreloadCache.evictablePages(
+            existingPages: decodedPages.keys,
+            around: cur,
+            keepBehind: budget.keepDecodedBehind,
+            keepAhead: budget.keepDecodedAhead
+        ) {
             decodedPages.removeValue(forKey: p)
         }
-        for p in PagePreloadCache.evictablePages(existingPages: enhancedPages.keys, around: cur, keepBehind: 2, keepAhead: 3) {
+        for p in PagePreloadCache.evictablePages(
+            existingPages: enhancedPages.keys,
+            around: cur,
+            keepBehind: budget.keepEnhancedBehind,
+            keepAhead: budget.keepEnhancedAhead
+        ) {
             enhancedPages.removeValue(forKey: p)
         }
     }
@@ -1870,6 +2016,9 @@ struct ImmersiveReaderView: View {
         let remote = remoteZipReader
         let kavita = kavitaReader
         let cache = preloadCache
+
+        let decodeStart = Date()
+        let isRemoteDecode = (localZip == nil && localPdf == nil && localRar == nil)
 
         // 全部本地/远程解压、降采样与去白边均在后台高优线程完成，彻底不阻塞主线程 UI
         Task.detached(priority: .userInitiated) {
@@ -1924,6 +2073,10 @@ struct ImmersiveReaderView: View {
 
             await MainActor.run {
                 inFlightDecodePages.remove(pageNumber)
+                if isRemoteDecode {
+                    let ms = Int(Date().timeIntervalSince(decodeStart) * 1000)
+                    recentFetchLatencyMs = recentFetchLatencyMs == 0 ? ms : (recentFetchLatencyMs * 2 + ms) / 3
+                }
                 guard let finalImg else { return }
                 if isWide { widePageIndices.insert(pageNumber) }
                 decodedPages[pageNumber] = finalImg
@@ -1935,26 +2088,27 @@ struct ImmersiveReaderView: View {
 
     /// 两阶段 AI 超分推理队列：
     /// 阶段 1：高优推理当前可见页（显示实时推理进度）；
-    /// 阶段 2：当前页就绪后，后台静默预推理后续 [+1, +2] 页（不打扰当前阅读 HUD）。
-    private func triggerSuperResolutionForVisiblePages() {
+    /// 阶段 2：当前页就绪后，按动态预算 `budget.aiLookahead` 后台静默预推理后续页。
+    private func triggerSuperResolutionForVisiblePages(budget providedBudget: PreloadBudget? = nil) {
         aiEnhanceTask?.cancel()
         aiEnhanceTask = nil
-        guard settings.aiSuperResEnabled else {
-            aiInferenceProgress = nil
+        aiEnhanceGeneration += 1
+        let generation = aiEnhanceGeneration
+        aiInferenceProgress = nil
+
+        guard settings.aiSuperResEnabled, offlineUpscaleMarker == nil else {
             return
         }
 
+        let budget = providedBudget ?? evaluateCurrentPreloadBudget()
         let visiblePages = settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage]
         let plan = PagePreloadCache.aiPreInferencePages(
             visiblePages: visiblePages,
             totalPages: volume.totalPages,
-            lookahead: 2
+            lookahead: budget.aiLookahead
         )
         let strength = settings.aiStrength
         let preserve = settings.preserveScreentone
-        let volID = volume.id.uuidString
-        let autoCrop = settings.autoCropBorders
-        let tolerance = settings.cropTolerance
 
         let pendingVisible = plan.visible.compactMap { p -> (Int, CGImage)? in
             guard enhancedPages[p] == nil, let base = decodedPages[p] else { return nil }
@@ -1962,59 +2116,82 @@ struct ImmersiveReaderView: View {
         }
         let pendingPrefetch = plan.prefetch.filter { enhancedPages[$0] == nil }
 
+        if budget.aiLookahead == 0 && pendingVisible.isEmpty {
+            AppLogger.debug(.ai, "ai pre-inference paused by dynamic budget reason=\(budget.reason)")
+            return
+        }
+
         guard !pendingVisible.isEmpty || !pendingPrefetch.isEmpty else {
-            aiInferenceProgress = nil
             return
         }
 
         aiEnhanceTask = Task {
-            // 阶段 1：高优推理当前可见页
+            // 阶段 1：高优推理当前可见页（仅绑定当前 generation 与当前页，避免旧页异步回调串扰进度）
             for (page, base) in pendingVisible {
                 guard !Task.isCancelled else { return }
+                let t0 = Date()
                 let result = await SuperResolutionPipeline.shared.enhance(
                     image: base,
                     strength: strength,
                     preserveScreentone: preserve,
                     onProgress: { done, total in
                         Task { @MainActor in
-                            aiInferenceProgress = (done, total)
+                            guard aiEnhanceGeneration == generation, volume.currentPage == page else { return }
+                            aiInferenceProgress = (page: page, done: done, total: total)
                         }
                     }
                 )
                 guard !Task.isCancelled else { return }
+                let ms = Int(Date().timeIntervalSince(t0) * 1000)
+                let outMB = String(format: "%.1f", Double(result.bytesPerRow * result.height) / (1024 * 1024))
+                AppLogger.info(.ai, "ai visible enhance done page=\(page) ms=\(ms) outMB=\(outMB)")
                 await MainActor.run {
+                    guard aiEnhanceGeneration == generation else { return }
                     enhancedPages[page] = result
                     pageRenderRevision += 1
+                    if aiInferenceProgress?.page == page {
+                        aiInferenceProgress = nil
+                    }
                 }
             }
             await MainActor.run {
-                aiInferenceProgress = nil
+                if aiEnhanceGeneration == generation {
+                    aiInferenceProgress = nil
+                }
             }
 
-            // 阶段 2：后台静默预推理后续 [+1, +2] 页
+            // 阶段 2：后台静默预推理后续页（受动态预算 budget.aiLookahead 约束，不更新 aiInferenceProgress）
             for nextPage in pendingPrefetch {
                 guard !Task.isCancelled else { return }
                 let baseImage: CGImage? = await MainActor.run {
+                    guard aiEnhanceGeneration == generation else { return nil }
                     if enhancedPages[nextPage] != nil { return nil }
                     if let decoded = decodedPages[nextPage] { return decoded }
                     let key = pageCacheKey(forPageIndex: max(0, nextPage - 1))
                     return preloadCache.image(forKey: key)
                 }
                 guard let base = baseImage, !Task.isCancelled else { continue }
+                let t0 = Date()
                 let result = await SuperResolutionPipeline.shared.enhance(
                     image: base,
                     strength: strength,
                     preserveScreentone: preserve
                 )
                 guard !Task.isCancelled else { return }
+                let ms = Int(Date().timeIntervalSince(t0) * 1000)
+                let outMB = String(format: "%.1f", Double(result.bytesPerRow * result.height) / (1024 * 1024))
+                AppLogger.debug(.ai, "ai prefetch done page=\(nextPage) ms=\(ms) outMB=\(outMB)")
                 await MainActor.run {
+                    guard aiEnhanceGeneration == generation else { return }
                     enhancedPages[nextPage] = result
                     pageRenderRevision += 1
                 }
             }
 
             await MainActor.run {
-                aiEnhanceTask = nil
+                if aiEnhanceGeneration == generation {
+                    aiEnhanceTask = nil
+                }
             }
         }
     }

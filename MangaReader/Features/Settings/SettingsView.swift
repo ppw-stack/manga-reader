@@ -22,6 +22,13 @@ struct SettingsView: View {
             Section {
                 storageBreakdownCard
                     .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                NavigationLink {
+                    LocalOfflineDirectoryView()
+                } label: {
+                    Text("本地离线目录管理")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                }
             } header: {
                 Text("存储空间与缓存")
             }
@@ -282,21 +289,6 @@ struct SettingsView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(ThemeTokens.statusSuccess)
             }
-
-            NavigationLink {
-                LocalOfflineDirectoryView()
-            } label: {
-                HStack {
-                    Text("本地离线目录管理")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(ThemeTokens.textPrimary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(ThemeTokens.textMuted)
-                }
-                .padding(.top, 4)
-            }
         }
     }
 
@@ -323,12 +315,35 @@ struct SettingsView: View {
 
 struct LocalOfflineDirectoryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(ReaderSettings.self) private var settings
     @Query private var allVolumes: [ComicVolume]
     @State private var files = StorageManager.shared.listLocalComicFiles()
     @State private var activeVolume: ComicVolume?
+    @State private var offlineService = OfflineSuperResolutionService.shared
 
     var body: some View {
         List {
+            if offlineService.isRunning {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(ThemeTokens.readerAccentAI)
+                            Text("正在离线超分：\(offlineService.currentVolumeTitle)")
+                                .font(.system(size: 13, weight: .semibold))
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(offlineService.currentPageDone)/\(offlineService.currentPageTotal)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(ThemeTokens.textSecondary)
+                        }
+                        ProgressView(value: offlineService.overallProgress)
+                            .tint(ThemeTokens.readerAccentAI)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
             if files.isEmpty {
                 Text("本地离线目录暂无导入的归档文件。")
                     .foregroundStyle(ThemeTokens.textSecondary)
@@ -336,6 +351,7 @@ struct LocalOfflineDirectoryView: View {
                 ForEach(files, id: \.self) { url in
                     let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                     let matched = matchedVolume(for: url)
+                    let isUpscaled = OfflineSuperResolutionService.isOfflineUpscaled(at: url)
                     Button {
                         openCachedFile(url, matched: matched)
                     } label: {
@@ -343,10 +359,19 @@ struct LocalOfflineDirectoryView: View {
                             Image(systemName: "doc.zipper")
                                 .foregroundStyle(ThemeTokens.accentPrimary)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(displayTitle(for: url, matched: matched))
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(ThemeTokens.textPrimary)
-                                    .lineLimit(2)
+                                HStack(spacing: 6) {
+                                    Text(displayTitle(for: url, matched: matched))
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(ThemeTokens.textPrimary)
+                                        .lineLimit(2)
+                                    if isUpscaled {
+                                        PillBadge(
+                                            text: "AI HD",
+                                            foreground: ThemeTokens.readerAccentAI,
+                                            background: ThemeTokens.readerAccentAI.opacity(0.12)
+                                        )
+                                    }
+                                }
                                 Text("\(url.lastPathComponent) · \(StorageBreakdown.format(Int64(size)))")
                                     .font(.system(size: 12))
                                     .monospacedDigit()
@@ -360,6 +385,22 @@ struct LocalOfflineDirectoryView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        if !isUpscaled && !offlineService.isRunning {
+                            Button {
+                                offlineService.startBatchConversion(
+                                    targetURLs: [url],
+                                    strength: settings.aiStrength,
+                                    preserveScreentone: settings.preserveScreentone,
+                                    volumes: allVolumes,
+                                    modelContext: modelContext
+                                )
+                            } label: {
+                                Label("离线超分", systemImage: "sparkles")
+                            }
+                            .tint(ThemeTokens.readerAccentAI)
+                        }
+                    }
                 }
                 .onDelete { offsets in
                     for idx in offsets {
@@ -377,6 +418,9 @@ struct LocalOfflineDirectoryView: View {
         .navigationTitle("本地离线目录管理")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
+            files = StorageManager.shared.listLocalComicFiles()
+        }
+        .onChange(of: offlineService.completedInBatch) { _, _ in
             files = StorageManager.shared.listLocalComicFiles()
         }
         .fullScreenCover(item: $activeVolume) { volume in
@@ -459,7 +503,9 @@ struct TapZoneSettingsView: View {
 }
 
 struct AISuperResSettingsView: View {
+    @Query private var allVolumes: [ComicVolume]
     @State private var modelManager = ModelDownloadManager.shared
+    @State private var offlineService = OfflineSuperResolutionService.shared
     @State private var showModelImporter = false
     @State private var statusMessage: String?
 
@@ -487,6 +533,41 @@ struct AISuperResSettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+            }
+
+            Section {
+                NavigationLink {
+                    OfflineSuperResolutionView()
+                } label: {
+                    HStack {
+                        Label("本地文件全量离线超分", systemImage: "bolt.shield.fill")
+                            .foregroundStyle(ThemeTokens.textPrimary)
+                        Spacer()
+                        if offlineService.isRunning {
+                            Text("转换中 \(offlineService.currentVolumeIndex)/\(offlineService.totalVolumesInBatch)")
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(ThemeTokens.readerAccentAI)
+                        } else if offlineService.pendingCount > 0 {
+                            Text("\(offlineService.pendingCount) 卷待转换")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(ThemeTokens.textSecondary)
+                        } else if offlineService.completedCount > 0 {
+                            Text("全部已超分")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(ThemeTokens.statusSuccess)
+                        } else {
+                            Text("暂无本地文件")
+                                .font(.caption)
+                                .foregroundStyle(ThemeTokens.textMuted)
+                        }
+                    }
+                }
+            } header: {
+                Text("离线全量转换（免实时端侧计算）")
+            } footer: {
+                Text("提前将本地 CBZ/ZIP/PDF/CBR 逐页超分并原子替换原文件，阅读时自动跳过实时 AI 计算，零等待、更省电。")
             }
 
             Section {
@@ -556,6 +637,7 @@ struct AISuperResSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             modelManager.refreshStatus()
+            offlineService.refreshLocalFiles(volumes: allVolumes)
         }
         .fileImporter(
             isPresented: $showModelImporter,
@@ -692,5 +774,215 @@ struct AISuperResSettingsView: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+struct OfflineSuperResolutionView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(ReaderSettings.self) private var settings
+    @Query private var allVolumes: [ComicVolume]
+    @State private var service = OfflineSuperResolutionService.shared
+    @State private var modelManager = ModelDownloadManager.shared
+
+    var body: some View {
+        @Bindable var bindableSettings = settings
+        @Bindable var bindableService = service
+
+        List {
+            Section {
+                HStack {
+                    Text("当前超分引擎")
+                    Spacer()
+                    PillBadge(
+                        text: modelManager.activeModelDisplayName,
+                        foreground: ThemeTokens.readerAccentAI,
+                        background: ThemeTokens.readerAccentAI.opacity(0.12)
+                    )
+                }
+
+                Picker("输出图片格式", selection: $bindableService.outputFormat) {
+                    ForEach(OfflineUpscaleOutputFormat.allCases) { fmt in
+                        Text(fmt.displayName).tag(fmt)
+                    }
+                }
+                .disabled(service.isRunning)
+
+                Picker("增强强度", selection: $bindableSettings.aiStrength) {
+                    ForEach(AISuperResStrength.allCases, id: \.self) { level in
+                        Text(level.title).tag(level)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(service.isRunning)
+
+                Toggle("保留漫画网点（仅增强不放大）", isOn: $bindableSettings.preserveScreentone)
+                    .disabled(service.isRunning)
+            } header: {
+                Text("转换参数")
+            } footer: {
+                Text("转换后将以原子方式替换本地原文件并写入已超分标记；云端源文件不受影响，中途取消不会损坏原文件。")
+            }
+
+            Section("批量转换控制") {
+                if service.isRunning {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("总进度：第 \(service.currentVolumeIndex) / \(service.totalVolumesInBatch) 卷")
+                                .font(.system(size: 14, weight: .semibold))
+                                .monospacedDigit()
+                            Spacer()
+                            Text("\(Int((service.overallProgress * 100).rounded()))%")
+                                .font(.system(size: 14, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(ThemeTokens.readerAccentAI)
+                        }
+                        ProgressView(value: service.overallProgress)
+                            .tint(ThemeTokens.readerAccentAI)
+
+                        if !service.currentVolumeTitle.isEmpty {
+                            HStack {
+                                Text(service.currentVolumeTitle)
+                                    .font(.caption)
+                                    .foregroundStyle(ThemeTokens.textSecondary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("第 \(service.currentPageDone) / \(service.currentPageTotal) 页")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(ThemeTokens.textSecondary)
+                            }
+                            if service.currentPageTotal > 0 {
+                                ProgressView(value: Double(service.currentPageDone), total: Double(service.currentPageTotal))
+                                    .tint(ThemeTokens.accentPrimary)
+                            }
+                        }
+
+                        if let pauseReason = service.pauseReason {
+                            Text(pauseReason)
+                                .font(.caption)
+                                .foregroundStyle(ThemeTokens.statusWarning)
+                        }
+
+                        HStack(spacing: 10) {
+                            Button {
+                                if service.isPaused {
+                                    service.resume()
+                                } else {
+                                    service.pause()
+                                }
+                            } label: {
+                                Label(service.isPaused ? "继续" : "暂停", systemImage: service.isPaused ? "play.fill" : "pause.fill")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+
+                            Button(role: .destructive) {
+                                service.cancel()
+                            } label: {
+                                Label("取消", systemImage: "xmark.circle")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    Button {
+                        service.startBatchConversion(
+                            strength: settings.aiStrength,
+                            preserveScreentone: settings.preserveScreentone,
+                            volumes: allVolumes,
+                            modelContext: modelContext
+                        )
+                    } label: {
+                        HStack {
+                            Image(systemName: "sparkles")
+                            Text(service.pendingCount > 0
+                                 ? "一键转换全部未超分文件（\(service.pendingCount) 卷）"
+                                 : "所有本地文件均已超分")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ThemeTokens.readerAccentAI)
+                    .disabled(service.pendingCount == 0)
+                }
+
+                if let banner = service.statusBanner {
+                    Text(banner)
+                        .font(.footnote)
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                }
+            }
+
+            Section("本地文件清单（共 \(service.items.count) 卷 · 已超分 \(service.completedCount) 卷）") {
+                if service.items.isEmpty {
+                    Text("本地离线目录暂无可转换的漫画文件。")
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                } else {
+                    ForEach(service.items) { item in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.displayTitle)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(ThemeTokens.textPrimary)
+                                    .lineLimit(2)
+
+                                switch item.status {
+                                case .pending:
+                                    Text("待转换 · \(StorageBreakdown.format(item.fileSizeBytes))")
+                                        .font(.caption)
+                                        .monospacedDigit()
+                                        .foregroundStyle(ThemeTokens.textSecondary)
+                                case .converting(let done, let total):
+                                    Text(total > 0 ? "转换中 \(done)/\(total) 页..." : "正在准备归档...")
+                                        .font(.caption)
+                                        .monospacedDigit()
+                                        .foregroundStyle(ThemeTokens.readerAccentAI)
+                                case .completed(let marker, let newSize):
+                                    Text("已超分 · \(marker.modelDisplayName) · \(marker.outputFormat.shortBadge) · \(StorageBreakdown.format(newSize))")
+                                        .font(.caption)
+                                        .monospacedDigit()
+                                        .foregroundStyle(ThemeTokens.statusSuccess)
+                                case .failed(let msg):
+                                    Text("失败：\(msg)")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                        .lineLimit(2)
+                                }
+                            }
+
+                            Spacer(minLength: 8)
+
+                            if case .converting = item.status {
+                                ProgressView().scaleEffect(0.8)
+                            } else if !service.isRunning {
+                                Button(item.status.isCompleted ? "重转" : "转换") {
+                                    service.startBatchConversion(
+                                        targetURLs: [item.fileURL],
+                                        forceReconvert: item.status.isCompleted,
+                                        strength: settings.aiStrength,
+                                        preserveScreentone: settings.preserveScreentone,
+                                        volumes: allVolumes,
+                                        modelContext: modelContext
+                                    )
+                                }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+        .navigationTitle("本地全量离线超分")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            modelManager.refreshStatus()
+            service.refreshLocalFiles(volumes: allVolumes)
+        }
     }
 }

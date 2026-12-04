@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 // MARK: - Provider & Candidate Models
 
 public enum MetadataSourceProvider: String, CaseIterable, Sendable, Identifiable {
-    case auto = "自动（Bangumi 优先）"
+    case auto = "自动（智能降级）"
     case bangumi = "Bangumi"
+    case mangadex = "MangaDex"
     case anilist = "AniList"
 
     public var id: String { rawValue }
@@ -17,6 +18,7 @@ public enum MetadataSourceProvider: String, CaseIterable, Sendable, Identifiable
         switch self {
         case .auto: return "自动"
         case .bangumi: return "Bangumi"
+        case .mangadex: return "MangaDex"
         case .anilist: return "AniList"
         }
     }
@@ -393,6 +395,141 @@ public enum AniListMetadataParser {
     }
 }
 
+// MARK: - MangaDex DTOs & Parser
+
+public enum MangaDexMetadataParser {
+    struct SearchResponse: Decodable {
+        let data: [MangaItem]?
+    }
+
+    struct MangaItem: Decodable {
+        let id: String
+        let attributes: Attributes
+        let relationships: [Relationship]?
+    }
+
+    struct Attributes: Decodable {
+        let title: [String: String]?
+        let altTitles: [[String: String]]?
+        let description: [String: String]?
+        let status: String?
+        let year: Int?
+        let tags: [TagItem]?
+    }
+
+    struct TagItem: Decodable {
+        let attributes: TagAttributes?
+    }
+
+    struct TagAttributes: Decodable {
+        let name: [String: String]?
+    }
+
+    struct Relationship: Decodable {
+        let type: String?
+        let attributes: RelationshipAttributes?
+    }
+
+    struct RelationshipAttributes: Decodable {
+        let name: String?
+        let fileName: String?
+    }
+
+    public static func parseSearchResponse(_ data: Data) throws -> [MetadataCandidate] {
+        let resp = try JSONDecoder().decode(SearchResponse.self, from: data)
+        return (resp.data ?? []).map { item in
+            let titleMap = item.attributes.title ?? [:]
+            let altMaps = item.attributes.altTitles ?? []
+
+            func firstLocalized(_ keys: [String]) -> String? {
+                for key in keys {
+                    if let v = titleMap[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+                        return v
+                    }
+                    for alt in altMaps {
+                        if let v = alt[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+                            return v
+                        }
+                    }
+                }
+                return nil
+            }
+
+            let zhTitle = firstLocalized(["zh", "zh-hk", "zh-ro"])
+            let fallbackTitle = firstLocalized(["ja", "en", "ja-ro"]) ?? titleMap.values.first ?? "未知作品"
+            let displayTitle = zhTitle ?? fallbackTitle
+            let origTitle = firstLocalized(["ja", "ja-ro", "en"]).flatMap { $0 == displayTitle ? nil : $0 }
+
+            var aliases: [String] = []
+            for v in titleMap.values {
+                let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty && !aliases.contains(t) { aliases.append(t) }
+            }
+            for alt in altMaps {
+                for v in alt.values {
+                    let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !t.isEmpty && !aliases.contains(t) { aliases.append(t) }
+                }
+            }
+
+            let descMap = item.attributes.description ?? [:]
+            let summary = (descMap["zh"] ?? descMap["zh-hk"] ?? descMap["en"] ?? descMap["ja"] ?? descMap.values.first ?? "")
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let rels = item.relationships ?? []
+            var authorNames: [String] = []
+            var coverFileName: String?
+            for rel in rels {
+                if rel.type == "author" || rel.type == "artist",
+                   let name = rel.attributes?.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !name.isEmpty, !authorNames.contains(name) {
+                    authorNames.append(name)
+                } else if rel.type == "cover_art",
+                          let fn = rel.attributes?.fileName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !fn.isEmpty {
+                    coverFileName = fn
+                }
+            }
+            let author = authorNames.isEmpty ? nil : authorNames.prefix(2).joined(separator: " / ")
+            let coverURL = coverFileName.map { "https://uploads.mangadex.org/covers/\(item.id)/\($0).512.jpg" }
+
+            var tags = (item.attributes.tags ?? []).compactMap { tag -> String? in
+                guard let nameMap = tag.attributes?.name else { return nil }
+                return (nameMap["zh"] ?? nameMap["zh-hk"] ?? nameMap["en"] ?? nameMap.values.first)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }.filter { !$0.isEmpty }
+            tags = Array(tags.prefix(8))
+            if let year = item.attributes.year, year > 0 {
+                let yTag = "\(year)年"
+                if !tags.contains(yTag) { tags.append(yTag) }
+            }
+
+            let isOngoing: Bool? = switch item.attributes.status?.lowercased() {
+            case "ongoing", "hiatus": true
+            case "completed", "cancelled": false
+            default: nil
+            }
+
+            return MetadataCandidate(
+                id: "mdx_\(item.id)",
+                provider: .mangadex,
+                subjectID: abs(item.id.hashValue),
+                title: displayTitle,
+                originalTitle: origTitle,
+                aliases: aliases,
+                author: author,
+                summary: summary,
+                tags: tags,
+                coverURL: coverURL,
+                releaseYear: item.attributes.year,
+                isOngoing: isOngoing,
+                score: nil
+            )
+        }
+    }
+}
+
 // MARK: - Unified Metadata Scraper Service
 
 public final class MetadataScraperService: @unchecked Sendable {
@@ -440,6 +577,16 @@ public final class MetadataScraperService: @unchecked Sendable {
                 } catch {
                     lastError = error
                 }
+            case .mangadex:
+                do {
+                    let res = try await searchMangaDex(keyword: keyword)
+                    if !res.isEmpty {
+                        AppLogger.info(.metadata, "search hit mangadex keyword='\(keyword)' count=\(res.count) elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
+                        return res
+                    }
+                } catch {
+                    lastError = error
+                }
             case .anilist:
                 do {
                     let res = try await searchAniList(keyword: keyword)
@@ -459,6 +606,15 @@ public final class MetadataScraperService: @unchecked Sendable {
                     }
                 } catch {
                     lastError = error
+                }
+                do {
+                    let mdxResults = try await searchMangaDex(keyword: keyword)
+                    if !mdxResults.isEmpty {
+                        AppLogger.info(.metadata, "search(auto) hit mangadex keyword='\(keyword)' count=\(mdxResults.count) elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
+                        return mdxResults
+                    }
+                } catch {
+                    if lastError == nil { lastError = error }
                 }
                 do {
                     let alResults = try await searchAniList(keyword: keyword)
@@ -607,7 +763,8 @@ public final class MetadataScraperService: @unchecked Sendable {
         var v0Error: Error?
         var shouldSkipSameHostFallback = false
         if let url = URL(string: "https://api.bgm.tv/v0/search/subjects?limit=8") {
-            var req = URLRequest(url: url, timeoutInterval: 15)
+            // 国内直连 Bangumi 若被阻断，5 秒快速超时立刻降级到 MangaDex
+            var req = URLRequest(url: url, timeoutInterval: 5)
             req.httpMethod = "POST"
             req.assumesHTTP3Capable = false
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -688,6 +845,46 @@ public final class MetadataScraperService: @unchecked Sendable {
             throw v0Error
         }
         return []
+    }
+
+    private func searchMangaDex(keyword: String) async throws -> [MetadataCandidate] {
+        var comps = URLComponents(string: "https://api.mangadex.org/manga")
+        comps?.queryItems = [
+            URLQueryItem(name: "title", value: keyword),
+            URLQueryItem(name: "limit", value: "8"),
+            URLQueryItem(name: "includes[]", value: "author"),
+            URLQueryItem(name: "includes[]", value: "artist"),
+            URLQueryItem(name: "includes[]", value: "cover_art")
+        ]
+        guard let url = comps?.url else { return [] }
+        let start = Date()
+        AppLogger.info(.metadata, "mangadex GET start keyword='\(keyword)'")
+
+        var req = URLRequest(url: url, timeoutInterval: 12)
+        req.httpMethod = "GET"
+        req.assumesHTTP3Capable = false
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, resp) = try await session.data(for: req)
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            guard (200...299).contains(status) else {
+                let preview = String(decoding: data.prefix(240), as: UTF8.self)
+                AppLogger.warning(.metadata, "mangadex HTTP \(status) ms=\(ms) body=\(preview)")
+                return []
+            }
+            let results = try MangaDexMetadataParser.parseSearchResponse(data)
+            let previewTitles = results.prefix(3).map { $0.title }.joined(separator: ", ")
+            AppLogger.info(.metadata, "mangadex HTTP \(status) bytes=\(data.count) ms=\(ms) parsed=\(results.count) top=[\(previewTitles)]")
+            return results
+        } catch {
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let nsErr = error as NSError
+            AppLogger.error(.metadata, "mangadex failed keyword='\(keyword)' ms=\(ms) domain=\(nsErr.domain) code=\(nsErr.code)", error: error)
+            throw error
+        }
     }
 
     private func searchAniList(keyword: String) async throws -> [MetadataCandidate] {

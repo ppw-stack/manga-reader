@@ -13,11 +13,14 @@ struct ReaderZoomablePageView: UIViewRepresentable {
     let image: UIImage
     let isLiveTextEnabled: Bool
     let isTouchLocked: Bool
+    var isAICompareAllowed: Bool = false
     let onSingleTapNormalized: (CGPoint) -> Void
     let onZoomChanged: ((CGFloat) -> Void)?
     var onZoomSnapToOne: (() -> Void)? = nil
     /// 放大态触边后继续过度拖动 > 48pt 触发翻页；参数为拖拽方向（正值向右拖，负值向左拖）
     var onEdgeOverdragPageTurn: ((CGFloat) -> Void)? = nil
+    /// 原生 UIKit 长按 0.25s 按住对比原图回调（避免 SwiftUI 外层手势被 UIScrollView 拦截）
+    var onAICompareChanged: ((Bool) -> Void)? = nil
 
     func makeUIView(context: Context) -> UIScrollView {
         let scrollView = UIScrollView()
@@ -56,6 +59,16 @@ struct ReaderZoomablePageView: UIViewRepresentable {
         singleTap.require(toFail: doubleTap)
         scrollView.addGestureRecognizer(singleTap)
 
+        let aiCompareLongPress = UILongPressGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleAICompareLongPress(_:))
+        )
+        aiCompareLongPress.minimumPressDuration = 0.25
+        aiCompareLongPress.allowableMovement = 16
+        aiCompareLongPress.isEnabled = isAICompareAllowed && !isTouchLocked && !isLiveTextEnabled
+        scrollView.addGestureRecognizer(aiCompareLongPress)
+        context.coordinator.aiCompareRecognizer = aiCompareLongPress
+
         #if canImport(VisionKit)
         if ImageAnalyzer.isSupported {
             let interaction = ImageAnalysisInteraction()
@@ -72,10 +85,13 @@ struct ReaderZoomablePageView: UIViewRepresentable {
 
     func updateUIView(_ scrollView: UIScrollView, context: Context) {
         context.coordinator.isTouchLocked = isTouchLocked
+        context.coordinator.isAICompareAllowed = isAICompareAllowed
         context.coordinator.onSingleTapNormalized = onSingleTapNormalized
         context.coordinator.onZoomChanged = onZoomChanged
         context.coordinator.onZoomSnapToOne = onZoomSnapToOne
         context.coordinator.onEdgeOverdragPageTurn = onEdgeOverdragPageTurn
+        context.coordinator.onAICompareChanged = onAICompareChanged
+        context.coordinator.aiCompareRecognizer?.isEnabled = isAICompareAllowed && !isTouchLocked && !isLiveTextEnabled
 
         let imageChanged = context.coordinator.imageView?.image !== image
         if imageChanged {
@@ -112,10 +128,12 @@ struct ReaderZoomablePageView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(
             isTouchLocked: isTouchLocked,
+            isAICompareAllowed: isAICompareAllowed,
             onSingleTapNormalized: onSingleTapNormalized,
             onZoomChanged: onZoomChanged,
             onZoomSnapToOne: onZoomSnapToOne,
-            onEdgeOverdragPageTurn: onEdgeOverdragPageTurn
+            onEdgeOverdragPageTurn: onEdgeOverdragPageTurn,
+            onAICompareChanged: onAICompareChanged
         )
     }
 
@@ -123,11 +141,14 @@ struct ReaderZoomablePageView: UIViewRepresentable {
     final class Coordinator: NSObject, UIScrollViewDelegate {
         weak var scrollView: UIScrollView?
         weak var imageView: UIImageView?
+        weak var aiCompareRecognizer: UILongPressGestureRecognizer?
         var isTouchLocked: Bool
+        var isAICompareAllowed: Bool
         var onSingleTapNormalized: (CGPoint) -> Void
         var onZoomChanged: ((CGFloat) -> Void)?
         var onZoomSnapToOne: (() -> Void)?
         var onEdgeOverdragPageTurn: ((CGFloat) -> Void)?
+        var onAICompareChanged: ((Bool) -> Void)?
 
         #if canImport(VisionKit)
         let analyzer = ImageAnalyzer()
@@ -136,16 +157,20 @@ struct ReaderZoomablePageView: UIViewRepresentable {
 
         init(
             isTouchLocked: Bool,
+            isAICompareAllowed: Bool,
             onSingleTapNormalized: @escaping (CGPoint) -> Void,
             onZoomChanged: ((CGFloat) -> Void)?,
             onZoomSnapToOne: (() -> Void)?,
-            onEdgeOverdragPageTurn: ((CGFloat) -> Void)?
+            onEdgeOverdragPageTurn: ((CGFloat) -> Void)?,
+            onAICompareChanged: ((Bool) -> Void)?
         ) {
             self.isTouchLocked = isTouchLocked
+            self.isAICompareAllowed = isAICompareAllowed
             self.onSingleTapNormalized = onSingleTapNormalized
             self.onZoomChanged = onZoomChanged
             self.onZoomSnapToOne = onZoomSnapToOne
             self.onEdgeOverdragPageTurn = onEdgeOverdragPageTurn
+            self.onAICompareChanged = onAICompareChanged
         }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? {
@@ -232,6 +257,21 @@ struct ReaderZoomablePageView: UIViewRepresentable {
                 onSingleTapNormalized(normalized)
             case .normalTapZone:
                 onSingleTapNormalized(normalized)
+            }
+        }
+
+        @objc func handleAICompareLongPress(_ recognizer: UILongPressGestureRecognizer) {
+            guard isAICompareAllowed, !isTouchLocked else {
+                onAICompareChanged?(false)
+                return
+            }
+            switch recognizer.state {
+            case .began:
+                onAICompareChanged?(true)
+            case .ended, .cancelled, .failed:
+                onAICompareChanged?(false)
+            default:
+                break
             }
         }
     }

@@ -109,7 +109,7 @@ struct BookshelfView: View {
     private var gridColumns: [GridItem] {
         let count = horizontalSizeClass == .regular ? 5 : 3
         let spacing = horizontalSizeClass == .regular ? ThemeTokens.gridGutterPad : ThemeTokens.gridGutterPhone
-        return Array(repeating: GridItem(.flexible(), spacing: spacing), count: count)
+        return Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: count)
     }
 
     var body: some View {
@@ -414,7 +414,7 @@ struct BookshelfView: View {
                         Text(series.title)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(ThemeTokens.textPrimary)
-                            .lineLimit(readerSettings.twoLineTitlesOnBookshelf ? 2 : 1)
+                            .lineLimit(readerSettings.twoLineTitlesOnBookshelf ? 2 : 1, reservesSpace: readerSettings.twoLineTitlesOnBookshelf)
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
 

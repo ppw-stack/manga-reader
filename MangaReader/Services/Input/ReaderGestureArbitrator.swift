@@ -94,7 +94,7 @@ public enum ReaderGestureArbitrator {
         return .normalTapZone
     }
 
-    /// 长按隔离仲裁
+    /// 长按隔离仲裁：开启 AI 超分且未开实况文本时，任意阅读态均支持直接长按对比原图
     public static func resolveLongPressMode(
         isTouchLocked: Bool,
         isLiveTextEnabled: Bool,
@@ -106,7 +106,7 @@ public enum ReaderGestureArbitrator {
         if isLiveTextEnabled {
             return .liveText
         }
-        if isAIDrawerExpanded && isAISuperResEnabled {
+        if isAISuperResEnabled {
             return .aiOriginalCompare
         }
         return .disabled

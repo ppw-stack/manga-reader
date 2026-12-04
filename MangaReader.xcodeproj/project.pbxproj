@@ -58,11 +58,13 @@
 		B4E00A00BA10198F3F2BA8C3 /* WideSpreadSplitPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8718258B5461B6698D3ECB02 /* WideSpreadSplitPlanner.swift */; };
 		B8832501BFF9BB21FA8EE0F8 /* BookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D69827FDABEFEBD75878242C /* BookshelfView.swift */; };
 		B8A6934C32FF4957722515C5 /* WebDAVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44E5C967DDBAAFCCED266A8 /* WebDAVClient.swift */; };
+		BA7899B05E6EDC14A6FB5BFD /* DynamicPreloadPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6A7B37D70A1F82E608F58DD /* DynamicPreloadPolicy.swift */; };
 		BB6191D87762778A484753B9 /* ZipArchiveWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1112B7C1C097673000C19DF8 /* ZipArchiveWriter.swift */; };
 		BCE379D4A527FEE787E9B023 /* TrackingSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F70978FDB116EA3B6447CBB /* TrackingSettingsView.swift */; };
 		BEA67463352E0BC0E91D1FE2 /* GlobalToastBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49FE5C8FD3D199D32ABCD973 /* GlobalToastBanner.swift */; };
 		C0BA36558ED264A139AEEFEA /* ModelDownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9B018287278EB6BD8DC5014 /* ModelDownloadManager.swift */; };
 		C3ED3A6B06910486F02AC631 /* ArchiveFormatSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1AD9CF991D96B137D09992 /* ArchiveFormatSniffer.swift */; };
+		C8028D6DE5705354A8B9D6E0 /* OfflineSuperResolutionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEE2B7CF7D7E52C32E0DB33 /* OfflineSuperResolutionService.swift */; };
 		CB690D47B15D7C7DA315ED76 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE3A98D271A9255CAF335033 /* SettingsView.swift */; };
 		D5950D5C38A4CE0E04CF49C8 /* MetadataScraperService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF50FA85B0E00D631A0F5F62 /* MetadataScraperService.swift */; };
 		DAB674AF4BA2D1BEB593BB8A /* SuperResolutionPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11F07E98B983603870F2F310 /* SuperResolutionPipeline.swift */; };
@@ -159,6 +161,7 @@
 		BEB350BA6AC0A68E939B23C8 /* GuangYaPanLoginSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuangYaPanLoginSheet.swift; sourceTree = "<group>"; };
 		C566248BC1247A71364885E5 /* ReaderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettings.swift; sourceTree = "<group>"; };
 		C62882453C6E69CA252A8EBA /* WebtoonTileSlicer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebtoonTileSlicer.swift; sourceTree = "<group>"; };
+		C6A7B37D70A1F82E608F58DD /* DynamicPreloadPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DynamicPreloadPolicy.swift; sourceTree = "<group>"; };
 		C786B6A3E957289A58D6BA6D /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		C8A9F3C2C76E5921CB428A48 /* MetadataMatchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataMatchSheet.swift; sourceTree = "<group>"; };
 		C9B018287278EB6BD8DC5014 /* ModelDownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDownloadManager.swift; sourceTree = "<group>"; };
@@ -174,6 +177,7 @@
 		FB3BCC696129B7DB17D317D3 /* TrackingBindSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingBindSheet.swift; sourceTree = "<group>"; };
 		FEB03D112AA27073C33D8A78 /* TrackingSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingSyncService.swift; sourceTree = "<group>"; };
 		FF50FA85B0E00D631A0F5F62 /* MetadataScraperService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataScraperService.swift; sourceTree = "<group>"; };
+		FFEE2B7CF7D7E52C32E0DB33 /* OfflineSuperResolutionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineSuperResolutionService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -256,6 +260,7 @@
 			children = (
 				96285B00693332D2F918EA87 /* BorderCropDetector.swift */,
 				E6C97F1A7FB0155E1ACFF19A /* DoublePageSpreadPlanner.swift */,
+				C6A7B37D70A1F82E608F58DD /* DynamicPreloadPolicy.swift */,
 				85FF6AB4C1E54FA1235931E0 /* ImageIODecoder.swift */,
 				14914527C27C0231241552EB /* PagePreloadCache.swift */,
 				C62882453C6E69CA252A8EBA /* WebtoonTileSlicer.swift */,
@@ -308,6 +313,7 @@
 			isa = PBXGroup;
 			children = (
 				C9B018287278EB6BD8DC5014 /* ModelDownloadManager.swift */,
+				FFEE2B7CF7D7E52C32E0DB33 /* OfflineSuperResolutionService.swift */,
 				11F07E98B983603870F2F310 /* SuperResolutionPipeline.swift */,
 			);
 			path = SuperResolution;
@@ -560,6 +566,7 @@
 				8416A0B2FC9A218A3614CD66 /* DiagnosticLogsView.swift in Sources */,
 				F628B0941C1230EC48509A7B /* DoublePageSpreadPlanner.swift in Sources */,
 				92D6A2A01B0D5FCDCC388B67 /* DownloadManager.swift in Sources */,
+				BA7899B05E6EDC14A6FB5BFD /* DynamicPreloadPolicy.swift in Sources */,
 				BEA67463352E0BC0E91D1FE2 /* GlobalToastBanner.swift in Sources */,
 				7A2CD3A481EE4CCE65E23E0D /* GuangYaPanAuthService.swift in Sources */,
 				60BD57E0CBBA930D8AC47DA0 /* GuangYaPanClient.swift in Sources */,
@@ -576,6 +583,7 @@
 				D5950D5C38A4CE0E04CF49C8 /* MetadataScraperService.swift in Sources */,
 				C0BA36558ED264A139AEEFEA /* ModelDownloadManager.swift in Sources */,
 				52482289655996B448E6CF2D /* OPDSClient.swift in Sources */,
+				C8028D6DE5705354A8B9D6E0 /* OfflineSuperResolutionService.swift in Sources */,
 				38B1DEF3279FC4FD7B56B307 /* PDFArchiveReader.swift in Sources */,
 				6DBDE4D2853F685E4DCE0C30 /* PagePreloadCache.swift in Sources */,
 				92DB01E585F978342F685355 /* RTLProgressSlider.swift in Sources */,

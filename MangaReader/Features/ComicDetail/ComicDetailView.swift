@@ -26,6 +26,7 @@ struct ComicDetailView: View {
     @State private var volumeDownloadProgress: [UUID: Double] = [:]
     @State private var batchDownloadTask: Task<Void, Never>?
     @State private var downloadStatusBanner: String?
+    @State private var offlineSRService = OfflineSuperResolutionService.shared
 
     private var displayedVolumes: [ComicVolume] {
         let sorted = series.sortedVolumes
@@ -110,6 +111,24 @@ struct ComicDetailView: View {
                             Label(volume.isRead ? "标为未读" : "标为已读", systemImage: volume.isRead ? "circle" : "checkmark.circle.fill")
                         }
                         .tint(ThemeTokens.accentPrimary)
+
+                        if let localURL = volume.resolvedLocalCacheURL, !offlineSRService.isRunning {
+                            let alreadyUpscaled = OfflineSuperResolutionService.isOfflineUpscaled(at: localURL)
+                            Button {
+                                downloadStatusBanner = "已加入离线超分队列：\(volume.title)（可在「设置 -> 端侧 AI 超分引擎」查看进度）"
+                                offlineSRService.startBatchConversion(
+                                    targetURLs: [localURL],
+                                    forceReconvert: alreadyUpscaled,
+                                    strength: readerSettings.aiStrength,
+                                    preserveScreentone: readerSettings.preserveScreentone,
+                                    volumes: series.sortedVolumes,
+                                    modelContext: modelContext
+                                )
+                            } label: {
+                                Label(alreadyUpscaled ? "重超分" : "离线超分", systemImage: "sparkles")
+                            }
+                            .tint(ThemeTokens.readerAccentAI)
+                        }
 
                         if volume.localCachePath != nil {
                             Button {
@@ -468,6 +487,15 @@ struct ComicDetailView: View {
 
                 Spacer(minLength: 4)
 
+                if let localURL = volume.resolvedLocalCacheURL,
+                   OfflineSuperResolutionService.isOfflineUpscaled(at: localURL) {
+                    PillBadge(
+                        text: "AI HD",
+                        foreground: ThemeTokens.readerAccentAI,
+                        background: ThemeTokens.readerAccentAI.opacity(0.12)
+                    )
+                }
+
                 // 阅读状态徽章（与缓存图标解耦）
                 if volume.isRead {
                     PillBadge(
@@ -515,6 +543,23 @@ struct ComicDetailView: View {
                 try? modelContext.save()
             } label: {
                 Label(volume.isRead ? "标记为未读" : "标记为已读", systemImage: "checkmark.circle")
+            }
+
+            if let localURL = volume.resolvedLocalCacheURL, !offlineSRService.isRunning {
+                let alreadyUpscaled = OfflineSuperResolutionService.isOfflineUpscaled(at: localURL)
+                Button {
+                    downloadStatusBanner = "已加入离线超分队列：\(volume.title)（可在「设置 -> 端侧 AI 超分引擎」查看进度）"
+                    offlineSRService.startBatchConversion(
+                        targetURLs: [localURL],
+                        forceReconvert: alreadyUpscaled,
+                        strength: readerSettings.aiStrength,
+                        preserveScreentone: readerSettings.preserveScreentone,
+                        volumes: series.sortedVolumes,
+                        modelContext: modelContext
+                    )
+                } label: {
+                    Label(alreadyUpscaled ? "重新离线超分" : "离线全量超分（免实时计算）", systemImage: "sparkles")
+                }
             }
 
             if volume.localCachePath != nil {
