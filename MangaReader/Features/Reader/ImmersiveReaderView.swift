@@ -192,6 +192,7 @@ struct ImmersiveReaderView: View {
             // 全屏 Aspect Fit 漫画画布（实时监听视口纵横比供竖屏拆页判断）
             GeometryReader { geo in
                 readerCanvas
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
                     .offset(x: reduceMotion ? 0 : crossVolumeDragOffset * 0.25)
                     .onAppear {
                         isViewportPortrait = geo.size.height >= geo.size.width
@@ -934,15 +935,20 @@ struct ImmersiveReaderView: View {
     #endif
 
     private func fallbackPagePlaceholder(pageNumber: Int) -> some View {
-        ZStack {
-            // SPEC v1.3 §4.1：纯黑画布 + 封面模糊缩略图骨架（零阻塞直入）
-            if let coverPath = volume.series?.coverCachePath, !coverPath.isEmpty {
-                ComicCoverView(coverPath: coverPath, title: volume.title, cornerRadius: 0)
+        ZStack(alignment: .center) {
+            // SPEC v1.3 §4.1：纯黑画布 + 居中模糊封面缩略图骨架（零阻塞直入）
+            #if canImport(UIKit)
+            if let coverImg = ComicCoverView.loadUIImage(from: volume.series?.coverCachePath) {
+                Image(uiImage: coverImg)
+                    .resizable()
                     .scaledToFit()
+                    .frame(maxWidth: 260, maxHeight: 390)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .blur(radius: 18)
                     .opacity(0.28)
                     .allowsHitTesting(false)
             }
+            #endif
 
             if let err = remoteStreamError {
                 VStack(spacing: 14) {

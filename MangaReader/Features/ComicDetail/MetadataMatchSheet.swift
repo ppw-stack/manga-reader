@@ -143,6 +143,7 @@ struct MetadataMatchSheet: View {
                     query = MangaTitleCleaner.clean(series.title)
                 }
                 replaceCover = !series.hasValidCover
+                AppLogger.info(.metadata, "MetadataMatchSheet opened series='\(series.title)' query='\(query)' replaceCover=\(replaceCover)")
                 performSearch()
             }
             .onDisappear {
@@ -263,6 +264,7 @@ struct MetadataMatchSheet: View {
         isSearching = true
         errorMessage = nil
         let selectedProvider = provider
+        AppLogger.info(.metadata, "MetadataMatchSheet performSearch query='\(q)' provider=\(selectedProvider.shortName)")
 
         searchTask = Task {
             do {
@@ -273,9 +275,11 @@ struct MetadataMatchSheet: View {
                     isSearching = false
                 }
             } catch is CancellationError {
+                AppLogger.debug(.metadata, "MetadataMatchSheet search cancelled query='\(q)'")
                 return
             } catch {
                 guard !Task.isCancelled else { return }
+                AppLogger.error(.metadata, "MetadataMatchSheet search UI error query='\(q)'", error: error)
                 await MainActor.run {
                     candidates = []
                     errorMessage = "检索失败：\(error.localizedDescription)"

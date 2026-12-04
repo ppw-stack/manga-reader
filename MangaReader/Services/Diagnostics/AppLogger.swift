@@ -28,6 +28,7 @@ public enum LogCategory: String, CaseIterable, Codable, Sendable {
     case reader = "Reader"
     case wifi = "WiFi"
     case tracking = "Tracking"
+    case metadata = "Metadata"
     case ai = "AI"
     case storage = "Storage"
     case auth = "Auth"

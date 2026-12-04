@@ -418,8 +418,13 @@ public final class MetadataScraperService: @unchecked Sendable {
         query: String,
         provider: MetadataSourceProvider = .auto
     ) async throws -> [MetadataCandidate] {
+        let start = Date()
         let keywords = MangaTitleCleaner.extractSearchKeywords(from: query)
-        guard !keywords.isEmpty else { return [] }
+        AppLogger.info(.metadata, "search start raw='\(query)' keywords=\(keywords) provider=\(provider.shortName)")
+        guard !keywords.isEmpty else {
+            AppLogger.warning(.metadata, "search aborted: empty keywords after cleaning raw='\(query)'")
+            return []
+        }
 
         var lastError: Error?
 
@@ -428,34 +433,48 @@ public final class MetadataScraperService: @unchecked Sendable {
             case .bangumi:
                 do {
                     let res = try await searchBangumi(keyword: keyword)
-                    if !res.isEmpty { return res }
+                    if !res.isEmpty {
+                        AppLogger.info(.metadata, "search hit bangumi keyword='\(keyword)' count=\(res.count) elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
+                        return res
+                    }
                 } catch {
                     lastError = error
                 }
             case .anilist:
                 do {
                     let res = try await searchAniList(keyword: keyword)
-                    if !res.isEmpty { return res }
+                    if !res.isEmpty {
+                        AppLogger.info(.metadata, "search hit anilist keyword='\(keyword)' count=\(res.count) elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
+                        return res
+                    }
                 } catch {
                     lastError = error
                 }
             case .auto:
                 do {
                     let bgmResults = try await searchBangumi(keyword: keyword)
-                    if !bgmResults.isEmpty { return bgmResults }
+                    if !bgmResults.isEmpty {
+                        AppLogger.info(.metadata, "search(auto) hit bangumi keyword='\(keyword)' count=\(bgmResults.count) elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
+                        return bgmResults
+                    }
                 } catch {
                     lastError = error
                 }
                 do {
                     let alResults = try await searchAniList(keyword: keyword)
-                    if !alResults.isEmpty { return alResults }
+                    if !alResults.isEmpty {
+                        AppLogger.info(.metadata, "search(auto) hit anilist keyword='\(keyword)' count=\(alResults.count) elapsedMs=\(Int(Date().timeIntervalSince(start) * 1000))")
+                        return alResults
+                    }
                 } catch {
                     if lastError == nil { lastError = error }
                 }
             }
         }
 
+        let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
         if let lastError {
+            AppLogger.error(.metadata, "search failed raw='\(query)' provider=\(provider.shortName) elapsedMs=\(elapsedMs)", error: lastError)
             if let urlErr = lastError as? URLError, urlErr.code == .timedOut {
                 throw NSError(
                     domain: "MetadataScraper",
@@ -465,6 +484,7 @@ public final class MetadataScraperService: @unchecked Sendable {
             }
             throw lastError
         }
+        AppLogger.warning(.metadata, "search returned 0 candidates raw='\(query)' keywords=\(keywords) provider=\(provider.shortName) elapsedMs=\(elapsedMs)")
         return []
     }
 
@@ -474,19 +494,30 @@ public final class MetadataScraperService: @unchecked Sendable {
         guard let url = URL(string: "https://api.bgm.tv/v0/subjects/\(candidate.subjectID)") else {
             return candidate
         }
+        let start = Date()
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpMethod = "GET"
         req.assumesHTTP3Capable = false
         req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
 
-        guard let (data, resp) = try? await session.data(for: req),
-              let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let detailed = try? BangumiMetadataParser.parseSubjectDetail(data) else {
+        do {
+            let (data, resp) = try await session.data(for: req)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            guard (200...299).contains(status) else {
+                let preview = String(decoding: data.prefix(200), as: UTF8.self)
+                AppLogger.warning(.metadata, "enrichDetail HTTP \(status) subject=\(candidate.subjectID) ms=\(ms) body=\(preview)")
+                return candidate
+            }
+            let detailed = try BangumiMetadataParser.parseSubjectDetail(data)
+            AppLogger.info(.metadata, "enrichDetail ok subject=\(candidate.subjectID) ms=\(ms) author='\(detailed.author ?? "")' tags=\(detailed.tags.count) hasCover=\(detailed.coverURL != nil)")
+            return detailed
+        } catch {
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            AppLogger.warning(.metadata, "enrichDetail failed subject=\(candidate.subjectID) ms=\(ms) err=\(error.localizedDescription)")
             return candidate
         }
-        return detailed
     }
 
     /// 将选中的外部元数据写入 ComicSeries（可选替换封面）
@@ -498,6 +529,7 @@ public final class MetadataScraperService: @unchecked Sendable {
         context: ModelContext,
         storage: StorageManager = .shared
     ) async {
+        AppLogger.info(.metadata, "apply start series='\(series.title)' candidate='\(candidate.title)' id=\(candidate.id) replaceCover=\(replaceCover)")
         let enriched = await enrichDetail(for: candidate)
 
         if let author = enriched.author, !author.isEmpty {
@@ -519,10 +551,14 @@ public final class MetadataScraperService: @unchecked Sendable {
            let coverURL = URL(string: coverURLStr) {
             if let savedPath = await downloadAndCacheCover(from: coverURL, storage: storage) {
                 series.coverCachePath = savedPath
+                AppLogger.info(.metadata, "apply saved cover='\(savedPath)' from=\(coverURLStr)")
+            } else {
+                AppLogger.warning(.metadata, "apply failed to download/decode cover from=\(coverURLStr)")
             }
         }
 
         try? context.save()
+        AppLogger.info(.metadata, "apply done series='\(series.title)' author='\(series.author)' summaryLen=\(series.summary.count) tags=\(series.tags.count)")
     }
 
     /// 后台自动补全单部缺失元数据的作品（仅高置信度命中时写入，防止误匹配）
@@ -534,10 +570,20 @@ public final class MetadataScraperService: @unchecked Sendable {
         storage: StorageManager = .shared
     ) async -> Bool {
         let isDefaultAuthor = series.author.isEmpty || series.author == "未知作者" || series.author == "Kavita"
-        guard series.summary.isEmpty || isDefaultAuthor else { return false }
+        guard series.summary.isEmpty || isDefaultAuthor else {
+            AppLogger.debug(.metadata, "autoScrape skip already complete series='\(series.title)'")
+            return false
+        }
 
-        guard let candidates = try? await search(query: series.title, provider: .auto),
-              let top = candidates.first else {
+        let candidates: [MetadataCandidate]
+        do {
+            candidates = try await search(query: series.title, provider: .auto)
+        } catch {
+            AppLogger.warning(.metadata, "autoScrape search error series='\(series.title)' err=\(error.localizedDescription)")
+            return false
+        }
+        guard let top = candidates.first else {
+            AppLogger.info(.metadata, "autoScrape no candidates series='\(series.title)'")
             return false
         }
 
@@ -547,6 +593,7 @@ public final class MetadataScraperService: @unchecked Sendable {
             MangaTitleCleaner.isHighConfidenceMatch(query: kw, candidateTitles: titles)
         }
         guard matched else {
+            AppLogger.info(.metadata, "autoScrape rejected low-confidence series='\(series.title)' keywords=\(queryKeywords) topTitles=\(titles)")
             return false
         }
 
@@ -575,13 +622,20 @@ public final class MetadataScraperService: @unchecked Sendable {
             ]
             req.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
+            let v0Start = Date()
+            AppLogger.info(.metadata, "bangumi v0 POST start keyword='\(keyword)'")
             do {
                 let (data, resp) = try await session.data(for: req)
+                let ms = Int(Date().timeIntervalSince(v0Start) * 1000)
                 if let http = resp as? HTTPURLResponse {
                     if (200...299).contains(http.statusCode) {
                         let results = try BangumiMetadataParser.parseSearchResponse(data)
+                        let previewTitles = results.prefix(3).map { "\($0.title)(\($0.subjectID))" }.joined(separator: ", ")
+                        AppLogger.info(.metadata, "bangumi v0 HTTP \(http.statusCode) bytes=\(data.count) ms=\(ms) parsed=\(results.count) top=[\(previewTitles)]")
                         if !results.isEmpty { return results }
                     } else {
+                        let preview = String(decoding: data.prefix(240), as: UTF8.self)
+                        AppLogger.warning(.metadata, "bangumi v0 HTTP \(http.statusCode) ms=\(ms) body=\(preview)")
                         v0Error = NSError(
                             domain: "MetadataScraper",
                             code: http.statusCode,
@@ -590,11 +644,15 @@ public final class MetadataScraperService: @unchecked Sendable {
                     }
                 }
             } catch {
+                let ms = Int(Date().timeIntervalSince(v0Start) * 1000)
+                let nsErr = error as NSError
+                AppLogger.error(.metadata, "bangumi v0 failed keyword='\(keyword)' ms=\(ms) domain=\(nsErr.domain) code=\(nsErr.code)", error: error)
                 v0Error = error
                 if let urlErr = error as? URLError,
                    urlErr.code == .timedOut || urlErr.code == .cannotConnectToHost || urlErr.code == .notConnectedToInternet {
                     // 网络超时/断连时跳过同域名 Legacy 重试，立刻故障转移
                     shouldSkipSameHostFallback = true
+                    AppLogger.info(.metadata, "bangumi legacy skipped due to network error code=\(urlErr.code.rawValue)")
                 }
             }
         }
@@ -603,17 +661,26 @@ public final class MetadataScraperService: @unchecked Sendable {
         if !shouldSkipSameHostFallback,
            let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
            let legacyURL = URL(string: "https://api.bgm.tv/search/subject/\(encoded)?type=1&responseGroup=large&max_results=8") {
+            let legacyStart = Date()
             var legacyReq = URLRequest(url: legacyURL, timeoutInterval: 12)
             legacyReq.httpMethod = "GET"
             legacyReq.assumesHTTP3Capable = false
             legacyReq.setValue("application/json", forHTTPHeaderField: "Accept")
             legacyReq.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-            if let (legacyData, legacyResp) = try? await session.data(for: legacyReq),
-               let http = legacyResp as? HTTPURLResponse,
-               (200...299).contains(http.statusCode),
-               let legacyResults = try? BangumiMetadataParser.parseLegacySearchResponse(legacyData),
-               !legacyResults.isEmpty {
-                return legacyResults
+            do {
+                let (legacyData, legacyResp) = try await session.data(for: legacyReq)
+                let ms = Int(Date().timeIntervalSince(legacyStart) * 1000)
+                let status = (legacyResp as? HTTPURLResponse)?.statusCode ?? -1
+                if (200...299).contains(status) {
+                    let legacyResults = try BangumiMetadataParser.parseLegacySearchResponse(legacyData)
+                    AppLogger.info(.metadata, "bangumi legacy HTTP \(status) bytes=\(legacyData.count) ms=\(ms) parsed=\(legacyResults.count)")
+                    if !legacyResults.isEmpty { return legacyResults }
+                } else {
+                    AppLogger.warning(.metadata, "bangumi legacy HTTP \(status) ms=\(ms)")
+                }
+            } catch {
+                let ms = Int(Date().timeIntervalSince(legacyStart) * 1000)
+                AppLogger.warning(.metadata, "bangumi legacy failed ms=\(ms) err=\(error.localizedDescription)")
             }
         }
 
@@ -625,6 +692,8 @@ public final class MetadataScraperService: @unchecked Sendable {
 
     private func searchAniList(keyword: String) async throws -> [MetadataCandidate] {
         guard let url = URL(string: "https://graphql.anilist.co") else { return [] }
+        let start = Date()
+        AppLogger.info(.metadata, "anilist POST start keyword='\(keyword)'")
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpMethod = "POST"
         req.assumesHTTP3Capable = false
@@ -660,11 +729,24 @@ public final class MetadataScraperService: @unchecked Sendable {
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, resp) = try await session.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            return []
+        do {
+            let (data, resp) = try await session.data(for: req)
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            guard (200...299).contains(status) else {
+                let preview = String(decoding: data.prefix(240), as: UTF8.self)
+                AppLogger.warning(.metadata, "anilist HTTP \(status) ms=\(ms) body=\(preview)")
+                return []
+            }
+            let results = try AniListMetadataParser.parseGraphQLResponse(data)
+            AppLogger.info(.metadata, "anilist HTTP \(status) bytes=\(data.count) ms=\(ms) parsed=\(results.count)")
+            return results
+        } catch {
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let nsErr = error as NSError
+            AppLogger.error(.metadata, "anilist failed keyword='\(keyword)' ms=\(ms) domain=\(nsErr.domain) code=\(nsErr.code)", error: error)
+            throw error
         }
-        return try AniListMetadataParser.parseGraphQLResponse(data)
     }
 
     private func downloadAndCacheCover(from url: URL, storage: StorageManager) async -> String? {
