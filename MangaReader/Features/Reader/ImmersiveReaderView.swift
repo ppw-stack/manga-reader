@@ -59,6 +59,7 @@ struct ImmersiveReaderView: View {
     @State private var undoJumpOriginPage: Int?
     @State private var undoJumpTask: Task<Void, Never>?
     @State private var pageDecodeTasks: [Int: Task<Void, Never>] = [:]
+    @State private var pendingPreloadQueue: [Int] = []
     @State private var pageRenderRevision: Int = 0
     @State private var loadingBarAnimating = false
     @State private var networkTracker = NetworkPathTracker()
@@ -457,6 +458,7 @@ struct ImmersiveReaderView: View {
             aiEnhanceTask?.cancel()
             for task in pageDecodeTasks.values { task.cancel() }
             pageDecodeTasks.removeAll()
+            pendingPreloadQueue.removeAll()
             undoJumpTask?.cancel()
             syncKavitaProgressImmediately(page: volume.currentPage)
             recordReadingSessionIfAllowed()
@@ -1840,6 +1842,7 @@ struct ImmersiveReaderView: View {
         memoryWarningUntil = Date().addingTimeInterval(30)
         for task in pageDecodeTasks.values { task.cancel() }
         pageDecodeTasks.removeAll()
+        pendingPreloadQueue.removeAll()
         aiEnhanceTask?.cancel()
         aiEnhanceTask = nil
         aiInferenceProgress = nil
@@ -1893,13 +1896,47 @@ struct ImmersiveReaderView: View {
         }
 
         for page in visiblePages {
+            let hit = decodedPages[page] != nil || preloadCache.image(forKey: pageCacheKey(forPageIndex: max(0, page - 1))) != nil
+            let inFlight = pageDecodeTasks[page] != nil
+            if !hit {
+                AppLogger.debug(.reader, "visible page miss page=\(page) inFlight=\(inFlight) activeTasks=\(pageDecodeTasks.count)")
+            }
             ensurePageDecoded(pageNumber: page, priority: .userInitiated)
         }
         triggerSuperResolutionForVisiblePages(budget: budget)
 
-        // +1 页走 .userInitiated 高优解码，其余预加载页走 .medium 并发解码，彻底消除单线程 .utility 队列阻塞
-        for (offset, pageNum) in preloadPages.enumerated() {
-            ensurePageDecoded(pageNumber: pageNum, priority: offset == 0 ? .userInitiated : .medium)
+        // 有界并发预加载队列：远程源最多 2 路并发（避免 6 路并发抢占单连接导致单页延迟飙升至 700ms+），本地最多 3 路
+        pendingPreloadQueue = preloadPages
+        pumpPreloadQueue()
+    }
+
+    private func pumpPreloadQueue() {
+        let visiblePages = settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage]
+        let hasVisibleLoading = visiblePages.contains { decodedPages[$0] == nil }
+        let isRemote = (zipReader == nil && pdfReader == nil && rarReader == nil)
+        let maxConcurrentPreloads: Int
+        if isRemote {
+            maxConcurrentPreloads = hasVisibleLoading ? 1 : 2
+        } else {
+            maxConcurrentPreloads = hasVisibleLoading ? 2 : 3
+        }
+
+        let visibleSet = Set(visiblePages)
+        var activePreloadCount = pageDecodeTasks.keys.filter { !visibleSet.contains($0) }.count
+
+        while activePreloadCount < maxConcurrentPreloads, !pendingPreloadQueue.isEmpty {
+            let nextPage = pendingPreloadQueue.removeFirst()
+            if decodedPages[nextPage] != nil { continue }
+            if pageDecodeTasks[nextPage] != nil { continue }
+            let key = pageCacheKey(forPageIndex: max(0, nextPage - 1))
+            if let cached = preloadCache.image(forKey: key) {
+                decodedPages[nextPage] = cached
+                pageRenderRevision += 1
+                continue
+            }
+            let isImmediateNext = (nextPage == volume.currentPage + 1)
+            ensurePageDecoded(pageNumber: nextPage, priority: isImmediateNext ? .userInitiated : .medium)
+            activePreloadCount += 1
         }
     }
 
@@ -2011,17 +2048,20 @@ struct ImmersiveReaderView: View {
 
             await MainActor.run {
                 pageDecodeTasks.removeValue(forKey: pageNumber)
+                let ms = Int(Date().timeIntervalSince(decodeStart) * 1000)
                 if isRemoteDecode && !Task.isCancelled {
-                    let ms = Int(Date().timeIntervalSince(decodeStart) * 1000)
                     recentFetchLatencyMs = recentFetchLatencyMs == 0 ? ms : (recentFetchLatencyMs * 2 + ms) / 3
                 }
-                guard !Task.isCancelled, let finalImg else { return }
-                if isWide { widePageIndices.insert(pageNumber) }
-                decodedPages[pageNumber] = finalImg
-                pageRenderRevision += 1
-                if pageNumber == volume.currentPage || (settings.aiSuperResEnabled && aiEnhanceTask == nil && enhancedPages[pageNumber] == nil) {
-                    triggerSuperResolutionForVisiblePages()
+                if !Task.isCancelled, let finalImg {
+                    if isWide { widePageIndices.insert(pageNumber) }
+                    decodedPages[pageNumber] = finalImg
+                    pageRenderRevision += 1
+                    AppLogger.debug(.reader, "page decode done page=\(pageNumber) remote=\(isRemoteDecode) ms=\(ms)")
+                    if pageNumber == volume.currentPage || (settings.aiSuperResEnabled && aiEnhanceTask == nil && enhancedPages[pageNumber] == nil) {
+                        triggerSuperResolutionForVisiblePages()
+                    }
                 }
+                pumpPreloadQueue()
             }
         }
     }
