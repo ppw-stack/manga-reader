@@ -38,6 +38,35 @@ public enum SampleLibrarySeeder {
         UserDefaults.standard.set(true, forKey: legacyCleanupDefaultsKey)
     }
 
+    /// 按需导入 1 本内置真实多页示例漫画（用于首次空书架体验，绝不自动污染空书架）
+    @MainActor
+    public static func importBundledDemoComic(into context: ModelContext) -> ComicVolume? {
+        guard let demo = installBundledDemoCBZ() else { return nil }
+        let fileURL = URL(fileURLWithPath: demo.path)
+        let fileName = fileURL.lastPathComponent
+
+        if let existing = try? context.fetch(FetchDescriptor<ComicVolume>()),
+           let matched = existing.first(where: { vol in
+               guard let p = vol.localCachePath else { return false }
+               return p == demo.path || (p as NSString).lastPathComponent == fileName
+           }) {
+            return matched
+        }
+
+        if let imported = try? ComicImporter.importLocalArchive(from: fileURL, into: context) {
+            if imported.title == "echoes_vol4_demo" {
+                imported.title = "苍穹回响 · 体验示例"
+                imported.author = "内置体验样本"
+                imported.summary = "内置多页演示漫画，可用于快速体验 RTL 翻页、白边裁切与端侧 AI 超分效果；阅读完可随时长按删除。"
+                imported.volumes.first?.title = "示例卷 · 苍穹之翼"
+                try? context.save()
+            }
+            return imported.sortedVolumes.first
+        }
+
+        return nil
+    }
+
     @MainActor
     public static func seedIfEmpty(context: ModelContext) {
         let existingSeriesCount = (try? context.fetchCount(FetchDescriptor<ComicSeries>())) ?? 0

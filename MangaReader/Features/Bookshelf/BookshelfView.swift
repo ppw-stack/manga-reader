@@ -118,6 +118,8 @@ struct BookshelfView: View {
 
             if visibleSeries.isEmpty && searchText.isEmpty && selectedFilter == .all {
                 emptyStateView
+            } else if visibleSeries.isEmpty {
+                filteredEmptyStateView
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -614,29 +616,112 @@ struct BookshelfView: View {
     }
 
     private var emptyStateView: some View {
+        ScrollView {
+            if showingPrivateVault {
+                privateVaultEmptyStateView
+            } else {
+                firstRunOnboardingView
+            }
+        }
+    }
+
+    private var privateVaultEmptyStateView: some View {
         VStack(spacing: 18) {
-            Image(systemName: "books.vertical.fill")
-                .font(.system(size: 46))
+            Image(systemName: "lock.shield.fill")
+                .font(.system(size: 42))
                 .foregroundStyle(ThemeTokens.accentPrimary)
                 .padding(18)
                 .background(ThemeTokens.accentPrimary.opacity(0.12), in: Circle())
 
             VStack(spacing: 6) {
-                Text("书架空空如也")
-                    .font(.system(size: 20, weight: .bold))
+                Text("私密书架暂无作品")
+                    .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(ThemeTokens.textPrimary)
-                Text("支持 CBZ / CBR / ZIP / PDF 本地导入，或直连家庭 NAS 与网盘流式阅读。")
+                Text("在普通书架长按任意作品封面，选择「移入私密书架」即可通过 Face ID 加密收纳。")
                     .font(.system(size: 14))
                     .foregroundStyle(ThemeTokens.textSecondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 8)
             }
 
+            Button {
+                showingPrivateVault = false
+            } label: {
+                Label("返回普通书架", systemImage: "books.vertical")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .background(ThemeTokens.accentPrimary, in: Capsule())
+            }
+        }
+        .padding(24)
+        .lightSurfaceCard(cornerRadius: 20)
+        .padding(.horizontal, 24)
+        .padding(.top, 56)
+    }
+
+    private var firstRunOnboardingView: some View {
+        VStack(spacing: 22) {
+            // 顶部欢迎标识
+            VStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [ThemeTokens.accentPrimary, ThemeTokens.readerAccentAI],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 72, height: 72)
+                        .shadow(color: ThemeTokens.accentPrimary.opacity(0.25), radius: 12, y: 6)
+                    Image(systemName: "books.vertical.fill")
+                        .font(.system(size: 32, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+
+                VStack(spacing: 6) {
+                    Text("欢迎来到你的漫画书架")
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundStyle(ThemeTokens.textPrimary)
+                    Text("纯粹离线 · 零广告 · 画质优先的本地与私有云阅读器")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(ThemeTokens.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+
+            // 3 项核心能力速览
+            VStack(alignment: .leading, spacing: 10) {
+                onboardingFeatureRow(
+                    icon: "doc.zipper",
+                    tint: ThemeTokens.accentPrimary,
+                    title: "多格式本地直读",
+                    subtitle: "原生支持 CBZ / CBR / ZIP / PDF，零解压秒开"
+                )
+                onboardingFeatureRow(
+                    icon: "server.rack",
+                    tint: ThemeTokens.statusSuccess,
+                    title: "私有云与网盘流式阅读",
+                    subtitle: "直连 SMB / WebDAV / OPDS / Kavita / 广亚盘"
+                )
+                onboardingFeatureRow(
+                    icon: "sparkles",
+                    tint: ThemeTokens.readerAccentAI,
+                    title: "端侧 AI 超分与离线精修",
+                    subtitle: "黑白/彩页双模型自动路由，支持全量离线转换"
+                )
+            }
+            .padding(14)
+            .background(ThemeTokens.canvasBase.opacity(0.8), in: RoundedRectangle(cornerRadius: 14))
+
+            // 主次行动入口
             VStack(spacing: 10) {
                 Button {
                     showFileImporter = true
                 } label: {
-                    Label("从「文件」导入", systemImage: "folder.badge.plus")
+                    Label("从「文件」导入本地漫画", systemImage: "folder.badge.plus")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -647,18 +732,79 @@ struct BookshelfView: View {
                 Button {
                     onSwitchToRemoteLibrary()
                 } label: {
-                    Label("连接 NAS / 网盘", systemImage: "server.rack")
+                    Label("连接 NAS / 私有云 / 网盘", systemImage: "server.rack")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(ThemeTokens.accentPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
                         .background(ThemeTokens.accentPrimary.opacity(0.1), in: Capsule())
                 }
+
+                Button {
+                    if let demoVol = SampleLibrarySeeder.importBundledDemoComic(into: modelContext) {
+                        onOpenVolume(demoVol)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "play.circle")
+                            .font(.system(size: 13))
+                        Text("先体验 1 本内置示例漫画")
+                            .font(.system(size: 13.5, weight: .medium))
+                    }
+                    .foregroundStyle(ThemeTokens.textSecondary)
+                    .padding(.top, 4)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(22)
+        .lightSurfaceCard(cornerRadius: 22)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 28)
+    }
+
+    private func onboardingFeatureRow(icon: String, tint: Color, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 32, height: 32)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(ThemeTokens.textPrimary)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(ThemeTokens.textSecondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var filteredEmptyStateView: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 34))
+                .foregroundStyle(ThemeTokens.textMuted)
+            Text("当前筛选条件下暂无匹配作品")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(ThemeTokens.textPrimary)
+            Button {
+                searchText = ""
+                selectedFilter = .all
+            } label: {
+                Text("重置筛选与搜索")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(ThemeTokens.accentPrimary)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 9)
+                    .background(ThemeTokens.accentPrimary.opacity(0.1), in: Capsule())
             }
         }
         .padding(24)
-        .lightSurfaceCard(cornerRadius: 20)
-        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func handleFileImport(_ result: Result<[URL], Error>) {

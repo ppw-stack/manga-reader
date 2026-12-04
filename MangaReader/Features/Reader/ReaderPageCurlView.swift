@@ -34,9 +34,11 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
         controller.view.backgroundColor = backgroundColor
         controller.isDoubleSided = false
 
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
-        tap.cancelsTouchesInView = false
-        controller.view.addGestureRecognizer(tap)
+        // 彻底禁用 UIPageViewController 内置 UITapGestureRecognizer，仅保留 UIPanGestureRecognizer 拖拽卷页，
+        // 避免点击屏幕时与热区/HUD 呼出冲突导致卷页阴影遮罩卡死。
+        for gesture in controller.gestureRecognizers where gesture is UITapGestureRecognizer {
+            gesture.isEnabled = false
+        }
 
         let aiCompareLongPress = UILongPressGestureRecognizer(
             target: context.coordinator,
@@ -47,6 +49,11 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
         aiCompareLongPress.isEnabled = isAICompareAllowed && !isTouchLocked
         controller.view.addGestureRecognizer(aiCompareLongPress)
         context.coordinator.aiCompareRecognizer = aiCompareLongPress
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        tap.cancelsTouchesInView = false
+        tap.require(toFail: aiCompareLongPress)
+        controller.view.addGestureRecognizer(tap)
 
         let initialVC = context.coordinator.makePageController(for: currentIndex)
         controller.setViewControllers([initialVC], direction: .forward, animated: false)
@@ -59,9 +66,13 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
         context.coordinator.parent = self
         uiViewController.view.backgroundColor = backgroundColor
 
-        // 禁用或恢复卷页手势
+        // 始终禁用内置点击手势，仅按防误触状态控制内置拖拽卷页手势
         for gesture in uiViewController.gestureRecognizers {
-            gesture.isEnabled = !isTouchLocked
+            if gesture is UITapGestureRecognizer {
+                gesture.isEnabled = false
+            } else {
+                gesture.isEnabled = !isTouchLocked
+            }
         }
         context.coordinator.aiCompareRecognizer?.isEnabled = isAICompareAllowed && !isTouchLocked
 
@@ -74,13 +85,17 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
                 goingForward = safeTarget > context.coordinator.displayedIndex
             }
             let targetVC = context.coordinator.makePageController(for: safeTarget)
+            let shouldAnimate = !context.coordinator.isTransitioning
             context.coordinator.displayedIndex = safeTarget
             context.coordinator.lastImageRevision = imageRevision
+            context.coordinator.isTransitioning = shouldAnimate
             uiViewController.setViewControllers(
                 [targetVC],
                 direction: goingForward ? .forward : .reverse,
-                animated: true
-            )
+                animated: shouldAnimate
+            ) { _ in
+                context.coordinator.isTransitioning = false
+            }
         } else if let currentVC = uiViewController.viewControllers?.first as? CurlSinglePageViewController {
             let needsImageFill = !currentVC.hasImage
             if context.coordinator.lastImageRevision != imageRevision || needsImageFill {
@@ -101,6 +116,7 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
         weak var aiCompareRecognizer: UILongPressGestureRecognizer?
         var displayedIndex: Int = 0
         var lastImageRevision: Int = 0
+        var isTransitioning: Bool = false
 
         init(_ parent: ReaderPageCurlView) {
             self.parent = parent
@@ -141,10 +157,18 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
 
         func pageViewController(
             _ pageViewController: UIPageViewController,
+            willTransitionTo pendingViewControllers: [UIViewController]
+        ) {
+            isTransitioning = true
+        }
+
+        func pageViewController(
+            _ pageViewController: UIPageViewController,
             didFinishAnimating finished: Bool,
             previousViewControllers: [UIViewController],
             transitionCompleted completed: Bool
         ) {
+            isTransitioning = false
             guard completed,
                   let currentVC = pageViewController.viewControllers?.first as? CurlSinglePageViewController else {
                 return
@@ -154,7 +178,11 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
         }
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
-            guard !parent.isTouchLocked, let view = recognizer.view, view.bounds.width > 0, view.bounds.height > 0 else {
+            guard !parent.isTouchLocked,
+                  !isTransitioning,
+                  let view = recognizer.view,
+                  view.bounds.width > 0,
+                  view.bounds.height > 0 else {
                 return
             }
             let pt = recognizer.location(in: view)
@@ -162,10 +190,8 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
                 x: min(max(pt.x / view.bounds.width, 0), 1),
                 y: min(max(pt.y / view.bounds.height, 0), 1)
             )
-            // 中央区域呼出 HUD；左右边缘交由 UIPageViewController 自身卷页或热区处理
-            if normalized.x > 0.3 && normalized.x < 0.7 {
-                parent.onSingleTapNormalized(normalized)
-            }
+            // 统一交由 3×3 九宫格热区仲裁（左右点击平滑卷页、中央呼出/收起 HUD）
+            parent.onSingleTapNormalized(normalized)
         }
 
         @objc func handleAICompareLongPress(_ recognizer: UILongPressGestureRecognizer) {
