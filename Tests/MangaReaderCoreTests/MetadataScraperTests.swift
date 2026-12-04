@@ -98,4 +98,50 @@ final class MetadataScraperTests: XCTestCase {
         XCTAssertEqual(list[0].score, 9.3)
         XCTAssertEqual(list[0].tags, ["Action", "Dark Fantasy", "1989年"])
     }
+
+    func testBangumiAliasesAndParentheticalSubtitleExtraction() throws {
+        // 括号内有意义副标题应保留作备选词，噪声标签仍被剔除
+        XCTAssertEqual(
+            MangaTitleCleaner.extractSearchKeywords(from: "废渊战鬼 (GACHI AKUTA)"),
+            ["废渊战鬼", "GACHI AKUTA"]
+        )
+        XCTAssertEqual(
+            MangaTitleCleaner.extractSearchKeywords(from: "葬送的芙莉莲 (完结)"),
+            ["葬送的芙莉莲"]
+        )
+
+        let searchJSON = """
+        {
+          "data": [
+            {
+              "id": 368804,
+              "platform": "漫画",
+              "name": "ガチアクタ",
+              "name_cn": "GACHIAKUTA咔嗒咔嗒",
+              "summary": "スラム街...",
+              "infobox": [
+                {
+                  "key": "别名",
+                  "value": [
+                    { "v": "废渊战鬼" },
+                    { "v": "GACHIAKUTA" }
+                  ]
+                },
+                { "key": "作者", "value": "裏那圭" }
+              ]
+            }
+          ]
+        }
+        """
+        let candidates = try BangumiMetadataParser.parseSearchResponse(Data(searchJSON.utf8))
+        XCTAssertEqual(candidates.count, 1)
+        XCTAssertTrue(candidates[0].aliases.contains("废渊战鬼"))
+        let allTitles = [candidates[0].title, candidates[0].originalTitle].compactMap { $0 } + candidates[0].aliases
+        XCTAssertTrue(
+            MangaTitleCleaner.isHighConfidenceMatch(
+                query: "废渊战鬼",
+                candidateTitles: allTitles
+            )
+        )
+    }
 }

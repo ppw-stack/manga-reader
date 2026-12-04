@@ -28,6 +28,7 @@ public struct MetadataCandidate: Sendable, Equatable, Identifiable {
     public let subjectID: Int
     public let title: String
     public let originalTitle: String?
+    public let aliases: [String]
     public let author: String?
     public let summary: String
     public let tags: [String]
@@ -42,6 +43,7 @@ public struct MetadataCandidate: Sendable, Equatable, Identifiable {
         subjectID: Int,
         title: String,
         originalTitle: String? = nil,
+        aliases: [String] = [],
         author: String? = nil,
         summary: String = "",
         tags: [String] = [],
@@ -55,6 +57,7 @@ public struct MetadataCandidate: Sendable, Equatable, Identifiable {
         self.subjectID = subjectID
         self.title = title
         self.originalTitle = originalTitle
+        self.aliases = aliases
         self.author = author
         self.summary = summary
         self.tags = tags
@@ -72,10 +75,15 @@ public enum BangumiMetadataParser {
         let data: [SubjectItem]?
     }
 
+    struct LegacySearchResponse: Decodable {
+        let list: [SubjectItem]?
+    }
+
     struct SubjectItem: Decodable {
         let id: Int
         let name: String?
         let name_cn: String?
+        let platform: String?
         let summary: String?
         let date: String?
         let air_date: String?
@@ -127,17 +135,21 @@ public enum BangumiMetadataParser {
             }
         }
 
-        var flattenedText: String {
+        var flattenedValues: [String] {
             switch self {
             case .string(let s):
-                return s.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? [] : [trimmed]
             case .list(let items):
                 return items.compactMap { $0.v?.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
-                    .joined(separator: " / ")
             case .unknown:
-                return ""
+                return []
             }
+        }
+
+        var flattenedText: String {
+            flattenedValues.joined(separator: " / ")
         }
     }
 
@@ -147,7 +159,20 @@ public enum BangumiMetadataParser {
 
     public static func parseSearchResponse(_ data: Data) throws -> [MetadataCandidate] {
         let resp = try JSONDecoder().decode(SearchResponse.self, from: data)
-        return (resp.data ?? []).map { mapSubject($0) }
+        let items = resp.data ?? []
+        // 优先排列 platform == "漫画" 的条目
+        let sorted = items.sorted { lhs, rhs in
+            let lManga = (lhs.platform == "漫画")
+            let rManga = (rhs.platform == "漫画")
+            if lManga != rManga { return lManga && !rManga }
+            return false
+        }
+        return sorted.map { mapSubject($0) }
+    }
+
+    public static func parseLegacySearchResponse(_ data: Data) throws -> [MetadataCandidate] {
+        let resp = try JSONDecoder().decode(LegacySearchResponse.self, from: data)
+        return (resp.list ?? []).map { mapSubject($0) }
     }
 
     public static func parseSubjectDetail(_ data: Data) throws -> MetadataCandidate {
@@ -167,6 +192,7 @@ public enum BangumiMetadataParser {
             return Int(prefix)
         }
 
+        let aliases = extractAliases(from: item.infobox)
         let author = extractAuthor(from: item.infobox)
         let isOngoing = extractOngoingStatus(from: item.infobox)
 
@@ -193,6 +219,7 @@ public enum BangumiMetadataParser {
             subjectID: item.id,
             title: displayTitle,
             originalTitle: altTitle,
+            aliases: aliases,
             author: author,
             summary: summary,
             tags: tags,
@@ -201,6 +228,19 @@ public enum BangumiMetadataParser {
             isOngoing: isOngoing,
             score: score
         )
+    }
+
+    private static func extractAliases(from infobox: [InfoboxEntry]?) -> [String] {
+        guard let infobox else { return [] }
+        var aliases: [String] = []
+        for entry in infobox where entry.key == "别名" || entry.key == "中文名" {
+            for val in entry.value?.flattenedValues ?? [] {
+                if !aliases.contains(val) {
+                    aliases.append(val)
+                }
+            }
+        }
+        return aliases
     }
 
     private static func extractAuthor(from infobox: [InfoboxEntry]?) -> String? {
@@ -365,26 +405,52 @@ public final class MetadataScraperService: @unchecked Sendable {
         self.session = session
     }
 
-    /// 搜索外部元数据候选列表（支持自动 Bangumi 优先 + AniList 兜底）
+    /// 搜索外部元数据候选列表（支持主标题 + 括号副标题自动降级，Bangumi 优先 + AniList 兜底）
     public func search(
         query: String,
         provider: MetadataSourceProvider = .auto
     ) async throws -> [MetadataCandidate] {
-        let keyword = MangaTitleCleaner.clean(query)
-        guard !keyword.isEmpty else { return [] }
+        let keywords = MangaTitleCleaner.extractSearchKeywords(from: query)
+        guard !keywords.isEmpty else { return [] }
 
-        switch provider {
-        case .bangumi:
-            return try await searchBangumi(keyword: keyword)
-        case .anilist:
-            return try await searchAniList(keyword: keyword)
-        case .auto:
-            let bgmResults = (try? await searchBangumi(keyword: keyword)) ?? []
-            if !bgmResults.isEmpty {
-                return bgmResults
+        var lastError: Error?
+
+        for keyword in keywords {
+            switch provider {
+            case .bangumi:
+                do {
+                    let res = try await searchBangumi(keyword: keyword)
+                    if !res.isEmpty { return res }
+                } catch {
+                    lastError = error
+                }
+            case .anilist:
+                do {
+                    let res = try await searchAniList(keyword: keyword)
+                    if !res.isEmpty { return res }
+                } catch {
+                    lastError = error
+                }
+            case .auto:
+                do {
+                    let bgmResults = try await searchBangumi(keyword: keyword)
+                    if !bgmResults.isEmpty { return bgmResults }
+                } catch {
+                    lastError = error
+                }
+                do {
+                    let alResults = try await searchAniList(keyword: keyword)
+                    if !alResults.isEmpty { return alResults }
+                } catch {
+                    if lastError == nil { lastError = error }
+                }
             }
-            return try await searchAniList(keyword: keyword)
         }
+
+        if let lastError {
+            throw lastError
+        }
+        return []
     }
 
     /// 补全单条候选的完整详情（Bangumi 搜索结果不含 infobox 作者，需要调一次 /v0/subjects/{id}）
@@ -459,8 +525,12 @@ public final class MetadataScraperService: @unchecked Sendable {
             return false
         }
 
-        let titles = [top.title, top.originalTitle].compactMap { $0 }
-        guard MangaTitleCleaner.isHighConfidenceMatch(query: series.title, candidateTitles: titles) else {
+        let titles = [top.title, top.originalTitle].compactMap { $0 } + top.aliases
+        let queryKeywords = MangaTitleCleaner.extractSearchKeywords(from: series.title)
+        let matched = queryKeywords.contains { kw in
+            MangaTitleCleaner.isHighConfidenceMatch(query: kw, candidateTitles: titles)
+        }
+        guard matched else {
             return false
         }
 
@@ -471,41 +541,61 @@ public final class MetadataScraperService: @unchecked Sendable {
     // MARK: - Provider Requests
 
     private func searchBangumi(keyword: String) async throws -> [MetadataCandidate] {
-        guard let url = URL(string: "https://api.bgm.tv/v0/search/subjects?limit=8") else { return [] }
-        var req = URLRequest(url: url, timeoutInterval: 10)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        var v0Error: Error?
+        if let url = URL(string: "https://api.bgm.tv/v0/search/subjects?limit=8") {
+            var req = URLRequest(url: url, timeoutInterval: 12)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
 
-        let payload: [String: Any] = [
-            "keyword": keyword,
-            "sort": "match",
-            "filter": [
-                "type": [1],
-                "tag": ["漫画"]
+            // 直接按书籍类型 (type: [1]) 搜索并客户端优先排「漫画」，避免因缺少用户标签漏检
+            let payload: [String: Any] = [
+                "keyword": keyword,
+                "sort": "match",
+                "filter": ["type": [1]]
             ]
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+            req.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
-        let (data, resp) = try await session.data(for: req)
-        if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
-            let results = try BangumiMetadataParser.parseSearchResponse(data)
-            if !results.isEmpty { return results }
+            do {
+                let (data, resp) = try await session.data(for: req)
+                if let http = resp as? HTTPURLResponse {
+                    if (200...299).contains(http.statusCode) {
+                        let results = try BangumiMetadataParser.parseSearchResponse(data)
+                        if !results.isEmpty { return results }
+                    } else {
+                        v0Error = NSError(
+                            domain: "MetadataScraper",
+                            code: http.statusCode,
+                            userInfo: [NSLocalizedDescriptionKey: "Bangumi 接口返回 HTTP \(http.statusCode)"]
+                        )
+                    }
+                }
+            } catch {
+                v0Error = error
+            }
         }
 
-        // 若加了 "漫画" 标签过滤无结果，放宽到全部书籍类型 (type: [1]) 再搜一次
-        let relaxedPayload: [String: Any] = [
-            "keyword": keyword,
-            "sort": "match",
-            "filter": ["type": [1]]
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: relaxedPayload)
-        let (data2, resp2) = try await session.data(for: req)
-        guard let http2 = resp2 as? HTTPURLResponse, (200...299).contains(http2.statusCode) else {
-            return []
+        // 兜底：Bangumi Legacy GET 搜索接口（对部分中文别名与限频场景更宽容）
+        if let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+           let legacyURL = URL(string: "https://api.bgm.tv/search/subject/\(encoded)?type=1&responseGroup=large&max_results=8") {
+            var legacyReq = URLRequest(url: legacyURL, timeoutInterval: 12)
+            legacyReq.httpMethod = "GET"
+            legacyReq.setValue("application/json", forHTTPHeaderField: "Accept")
+            legacyReq.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+            if let (legacyData, legacyResp) = try? await session.data(for: legacyReq),
+               let http = legacyResp as? HTTPURLResponse,
+               (200...299).contains(http.statusCode),
+               let legacyResults = try? BangumiMetadataParser.parseLegacySearchResponse(legacyData),
+               !legacyResults.isEmpty {
+                return legacyResults
+            }
         }
-        return try BangumiMetadataParser.parseSearchResponse(data2)
+
+        if let v0Error {
+            throw v0Error
+        }
+        return []
     }
 
     private func searchAniList(keyword: String) async throws -> [MetadataCandidate] {

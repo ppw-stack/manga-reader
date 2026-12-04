@@ -87,7 +87,7 @@ final class V13UXTests: XCTestCase {
             .aiOriginalCompare
         )
 
-        // 纯净阅读态 -> 放大镜 Loupe（即使开了超分也不误触原图对比）
+        // 纯净阅读态（放大镜已移除）-> 禁用长按
         XCTAssertEqual(
             ReaderGestureArbitrator.resolveLongPressMode(
                 isTouchLocked: false,
@@ -96,7 +96,7 @@ final class V13UXTests: XCTestCase {
                 isAISuperResEnabled: true,
                 isOverlayHidden: true
             ),
-            .loupe
+            .disabled
         )
 
         // 触控锁定 -> 禁用
@@ -165,5 +165,46 @@ final class V13UXTests: XCTestCase {
             ReaderGestureArbitrator.evaluateCrossVolumePull(pullDistance: 90, direction: .nextVolume, hasTargetVolume: false),
             .atBoundary(direction: .nextVolume)
         )
+    }
+
+    // MARK: - 全格式优先级预加载与 AI 超分预推理窗口
+
+    func testPrioritizedPreloadOrderPrefersUpcomingPagesFirst() {
+        // 第 5 页 (index 4)，共 10 页 -> 先预加载 +1,+2,+3 (5,6,7)，再 -1 (3)
+        XCTAssertEqual(
+            PagePreloadCache.prioritizedPreloadIndices(around: 4, totalPages: 10),
+            [5, 6, 7, 3]
+        )
+        // 首页 (index 0) -> 无上一页
+        XCTAssertEqual(
+            PagePreloadCache.prioritizedPreloadIndices(around: 0, totalPages: 5),
+            [1, 2, 3]
+        )
+        // 末页 (index 4 / 5) -> 仅上一页
+        XCTAssertEqual(
+            PagePreloadCache.prioritizedPreloadIndices(around: 4, totalPages: 5),
+            [3]
+        )
+    }
+
+    func testAIPreInferencePagesAndWindowEviction() {
+        // 单页模式第 3 页 -> 可见 [3]，预推理 [4, 5]
+        let single = PagePreloadCache.aiPreInferencePages(visiblePages: [3], totalPages: 10, lookahead: 2)
+        XCTAssertEqual(single.visible, [3])
+        XCTAssertEqual(single.prefetch, [4, 5])
+
+        // 双页模式 [8, 9] / 共 10 页 -> 可见 [8, 9]，预推理 [10]
+        let spread = PagePreloadCache.aiPreInferencePages(visiblePages: [8, 9], totalPages: 10, lookahead: 2)
+        XCTAssertEqual(spread.visible, [8, 9])
+        XCTAssertEqual(spread.prefetch, [10])
+
+        // 窗口淘汰：当前第 10 页，保留 [-2, +3] 即 8...13
+        let evicted = PagePreloadCache.evictablePages(
+            existingPages: [5, 7, 8, 10, 13, 14, 20],
+            around: 10,
+            keepBehind: 2,
+            keepAhead: 3
+        )
+        XCTAssertEqual(evicted.sorted(), [5, 7, 14, 20])
     }
 }

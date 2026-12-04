@@ -1,15 +1,13 @@
 import CoreGraphics
 import Foundation
 
-/// 长按手势三路隔离仲裁结果（SPEC v1.3 §2.1.3）
+/// 长按手势隔离仲裁结果
 public enum ReaderLongPressMode: Equatable, Sendable {
     /// 实况文本模式：完全让渡给 VisionKit ImageAnalysisInteraction
     case liveText
     /// AI 超分抽屉展开且已开启超分：按住对比原图
     case aiOriginalCompare
-    /// 正常纯净阅读态：长按 0.35s 触发局部放大镜（Loupe）
-    case loupe
-    /// HUD 展开 / 触控锁定时禁用
+    /// 正常阅读态 / HUD 展开 / 触控锁定时禁用
     case disabled
 }
 
@@ -96,7 +94,7 @@ public enum ReaderGestureArbitrator {
         return .normalTapZone
     }
 
-    /// 长按三路隔离仲裁（SPEC v1.3 §2.1.3）
+    /// 长按隔离仲裁
     public static func resolveLongPressMode(
         isTouchLocked: Bool,
         isLiveTextEnabled: Bool,
@@ -110,9 +108,6 @@ public enum ReaderGestureArbitrator {
         }
         if isAIDrawerExpanded && isAISuperResEnabled {
             return .aiOriginalCompare
-        }
-        if isOverlayHidden {
-            return .loupe
         }
         return .disabled
     }

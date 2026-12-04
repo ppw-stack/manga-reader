@@ -23,7 +23,6 @@
 		46DFD841D4F02F1333CC14B4 /* ThemeTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CCED9B3D3EC79C2D48889B9 /* ThemeTokens.swift */; };
 		488B958BD9A5703C9C70F45A /* ImmersiveReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB25462C1BDA3E65066516DC /* ImmersiveReaderView.swift */; };
 		4A6BE22B1839DF49AEB7C8D3 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 39C9B051ADED886BD1F43F21 /* libz.tbd */; };
-		4CDC2570DCAE90B1AA1DFD90 /* ReaderLoupeOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C224C4D1B597E2BC5D9D94B8 /* ReaderLoupeOverlayView.swift */; };
 		4DAC07DB77DD95ED2E10B26F /* ReaderSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C566248BC1247A71364885E5 /* ReaderSettings.swift */; };
 		52482289655996B448E6CF2D /* OPDSClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3510E961C2C5F6592B8896F5 /* OPDSClient.swift */; };
 		56349FDB18A11FA55327905F /* RemoteSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3E5A4F814E35D12E62C21A9 /* RemoteSource.swift */; };
@@ -158,7 +157,6 @@
 		ACBBFBBA6A246986924B8989 /* RarArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RarArchiveReader.swift; sourceTree = "<group>"; };
 		B592002545E516908F196AA7 /* RemoteZipArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteZipArchiveReader.swift; sourceTree = "<group>"; };
 		BEB350BA6AC0A68E939B23C8 /* GuangYaPanLoginSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuangYaPanLoginSheet.swift; sourceTree = "<group>"; };
-		C224C4D1B597E2BC5D9D94B8 /* ReaderLoupeOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderLoupeOverlayView.swift; sourceTree = "<group>"; };
 		C566248BC1247A71364885E5 /* ReaderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettings.swift; sourceTree = "<group>"; };
 		C62882453C6E69CA252A8EBA /* WebtoonTileSlicer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebtoonTileSlicer.swift; sourceTree = "<group>"; };
 		C786B6A3E957289A58D6BA6D /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
@@ -247,7 +245,6 @@
 				7A19AD74C4E4A0A4E5EC5BB3 /* CrossVolumePullIndicator.swift */,
 				FB25462C1BDA3E65066516DC /* ImmersiveReaderView.swift */,
 				407476D517EF4BE28AA45BCE /* LiveTextImageView.swift */,
-				C224C4D1B597E2BC5D9D94B8 /* ReaderLoupeOverlayView.swift */,
 				4334FBD63F1F5DB98EDA2215 /* ReaderPageCurlView.swift */,
 				93000387FFB4C887A82DF405 /* ReaderZoomablePageView.swift */,
 			);
@@ -585,7 +582,6 @@
 				F934C01020991C51E655A76D /* RarArchiveReader.swift in Sources */,
 				41AAD88026AD5957A0624CEE /* ReaderGestureArbitrator.swift in Sources */,
 				A4FEB72FA2B6E86E903B223F /* ReaderInputController.swift in Sources */,
-				4CDC2570DCAE90B1AA1DFD90 /* ReaderLoupeOverlayView.swift in Sources */,
 				30070EBFB455689E36491012 /* ReaderPageCurlView.swift in Sources */,
 				DD990A74407435FC031E0F7C /* ReaderScrubberEngine.swift in Sources */,
 				4DAC07DB77DD95ED2E10B26F /* ReaderSettings.swift in Sources */,

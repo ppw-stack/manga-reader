@@ -36,13 +36,78 @@ public final class PagePreloadCache: @unchecked Sendable {
         cache.removeAllObjects()
     }
 
-    /// 计算当前页前后 [-1, +3] 的滑动预加载窗口（0-based）
+    /// 计算当前页前后 [-1, +3] 的滑动预加载窗口（0-based，升序）
     public static func preloadIndices(around currentIndex: Int, totalPages: Int) -> [Int] {
         guard totalPages > 0 else { return [] }
         let start = max(0, currentIndex - 1)
         let end = min(totalPages - 1, currentIndex + 3)
         guard start <= end else { return [] }
         return Array(start...end)
+    }
+
+    /// 按阅读翻页优先级返回待预加载的 0-based 页索引（不包含当前页）：
+    /// 优先预加载接下来的 [+1, +2, +3]，最后加载上一页 [-1]。
+    public static func prioritizedPreloadIndices(
+        around currentIndex: Int,
+        totalPages: Int,
+        ahead: Int = 3,
+        behind: Int = 1
+    ) -> [Int] {
+        guard totalPages > 0 else { return [] }
+        var result: [Int] = []
+        if ahead > 0 {
+            for offset in 1...ahead {
+                let idx = currentIndex + offset
+                if idx >= 0 && idx < totalPages {
+                    result.append(idx)
+                }
+            }
+        }
+        if behind > 0 {
+            for offset in 1...behind {
+                let idx = currentIndex - offset
+                if idx >= 0 && idx < totalPages {
+                    result.append(idx)
+                }
+            }
+        }
+        return result
+    }
+
+    /// 计算 AI 超分两阶段推理页码（1-based）：
+    /// - `visible`: 当前可见页（高优先级，显示推理进度）
+    /// - `prefetch`: 后续 `lookahead` 页（默认 +1, +2，低优先级后台静默预推理）
+    public static func aiPreInferencePages(
+        visiblePages: [Int],
+        totalPages: Int,
+        lookahead: Int = 2
+    ) -> (visible: [Int], prefetch: [Int]) {
+        guard totalPages > 0, !visiblePages.isEmpty else { return ([], []) }
+        let validVisible = visiblePages.filter { $0 >= 1 && $0 <= totalPages }
+        let visibleSet = Set(validVisible)
+        let maxVisible = validVisible.max() ?? 1
+        var prefetch: [Int] = []
+        if lookahead > 0 {
+            for offset in 1...lookahead {
+                let nextPage = maxVisible + offset
+                if nextPage <= totalPages && !visibleSet.contains(nextPage) {
+                    prefetch.append(nextPage)
+                }
+            }
+        }
+        return (validVisible, prefetch)
+    }
+
+    /// 返回超出滑动保留窗口 [currentPage - keepBehind, currentPage + keepAhead] 的 1-based 页码，供内存淘汰
+    public static func evictablePages(
+        existingPages: some Sequence<Int>,
+        around currentPage: Int,
+        keepBehind: Int,
+        keepAhead: Int
+    ) -> [Int] {
+        let minKeep = currentPage - keepBehind
+        let maxKeep = currentPage + keepAhead
+        return existingPages.filter { $0 < minKeep || $0 > maxKeep }
     }
 
     public func preloadWindow(

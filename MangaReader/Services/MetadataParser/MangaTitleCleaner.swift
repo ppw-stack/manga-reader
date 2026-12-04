@@ -51,6 +51,43 @@ public enum MangaTitleCleaner {
         return text.isEmpty ? rawTitle.trimmingCharacters(in: .whitespacesAndNewlines) : text
     }
 
+    /// 提取主标题与括号内有意义的副标题/外文原名（如 `"废渊战鬼 (GACHI AKUTA)"` -> `["废渊战鬼", "GACHI AKUTA"]`），
+    /// 供刮削器在主标题无果时自动降级检索。
+    public static func extractSearchKeywords(from rawTitle: String) -> [String] {
+        var keywords: [String] = []
+        let primary = clean(rawTitle)
+        if !primary.isEmpty {
+            keywords.append(primary)
+        }
+
+        let noiseWords: Set<String> = [
+            "完结", "完結", "连载中", "連載中", "全彩", "无修", "無修", "高清", "高画质",
+            "单行本", "單行本", "合集", "精校版", "扫描版", "汉化", "漢化", "东立", "東立",
+            "角川", "讲谈社", "集英社", "小学馆", "raw", "digital", "cbz", "cbr"
+        ]
+
+        // 提取 () / （） 内的候选副标题
+        let pattern = #"[(\（]([^)\）]{2,60})[)\）]"#
+        if let regex = try? NSRegularExpression(pattern: pattern) {
+            let ns = rawTitle as NSString
+            let matches = regex.matches(in: rawTitle, range: NSRange(location: 0, length: ns.length))
+            for m in matches where m.numberOfRanges > 1 {
+                let inner = ns.substring(with: m.range(at: 1))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let lower = inner.lowercased()
+                guard inner.count >= 2,
+                      !noiseWords.contains(lower),
+                      !inner.allSatisfy({ $0.isNumber || $0 == "-" || $0 == "~" }) else {
+                    continue
+                }
+                if !keywords.contains(where: { $0.caseInsensitiveCompare(inner) == .orderedSame }) {
+                    keywords.append(inner)
+                }
+            }
+        }
+        return keywords
+    }
+
     /// 计算两个书名的归一化匹配度（用于自动刮削防误匹配）
     public static func isHighConfidenceMatch(query: String, candidateTitles: [String]) -> Bool {
         let q = normalizeForMatch(clean(query))

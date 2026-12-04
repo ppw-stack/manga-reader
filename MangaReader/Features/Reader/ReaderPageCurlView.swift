@@ -13,6 +13,7 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
     let backgroundColor: UIColor
     let imageRevision: Int
     let imageProvider: (Int) -> UIImage?
+    var onRequestPageDecode: ((Int) -> Void)? = nil
     let onIndexChanged: (Int) -> Void
     let onSingleTapNormalized: (CGPoint) -> Void
 
@@ -67,10 +68,17 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
                 direction: goingForward ? .forward : .reverse,
                 animated: true
             )
-        } else if context.coordinator.lastImageRevision != imageRevision,
-                  let currentVC = uiViewController.viewControllers?.first as? CurlSinglePageViewController {
-            context.coordinator.lastImageRevision = imageRevision
-            currentVC.updateImage(imageProvider(safeTarget), backgroundColor: backgroundColor)
+        } else if let currentVC = uiViewController.viewControllers?.first as? CurlSinglePageViewController {
+            let needsImageFill = !currentVC.hasImage
+            if context.coordinator.lastImageRevision != imageRevision || needsImageFill {
+                context.coordinator.lastImageRevision = imageRevision
+                let resolved = imageProvider(safeTarget)
+                if resolved != nil || !needsImageFill {
+                    currentVC.updateImage(resolved, backgroundColor: backgroundColor)
+                } else {
+                    onRequestPageDecode?(safeTarget)
+                }
+            }
         }
     }
 
@@ -85,9 +93,13 @@ struct ReaderPageCurlView: UIViewControllerRepresentable {
         }
 
         func makePageController(for index: Int) -> CurlSinglePageViewController {
+            let img = parent.imageProvider(index)
+            if img == nil {
+                parent.onRequestPageDecode?(index)
+            }
             let vc = CurlSinglePageViewController(
                 pageIndex: index,
-                image: parent.imageProvider(index),
+                image: img,
                 backgroundColor: parent.backgroundColor
             )
             return vc
@@ -149,6 +161,8 @@ final class CurlSinglePageViewController: UIViewController {
     let pageIndex: Int
     private let imageView = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .medium)
+
+    var hasImage: Bool { imageView.image != nil }
 
     init(pageIndex: Int, image: UIImage?, backgroundColor: UIColor) {
         self.pageIndex = pageIndex

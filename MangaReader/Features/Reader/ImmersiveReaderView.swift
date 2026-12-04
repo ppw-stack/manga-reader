@@ -56,10 +56,12 @@ struct ImmersiveReaderView: View {
     @State private var isComparingOriginal = false
     @State private var currentZoomScale: CGFloat = 1.0
     @State private var showBookmarksSheet = false
-    @State private var loupePoint: CGPoint?
-    @State private var canvasSize: CGSize = .zero
     @State private var undoJumpOriginPage: Int?
     @State private var undoJumpTask: Task<Void, Never>?
+    @State private var preloadTask: Task<Void, Never>?
+    @State private var pageRenderRevision: Int = 0
+    @State private var inFlightDecodePages: Set<Int> = []
+    @State private var loadingBarAnimating = false
     @State private var crossVolumePullState: CrossVolumePullState = .idle
     @State private var crossVolumePullEdge: HorizontalEdge = .leading
     @State private var crossVolumeDragOffset: CGFloat = 0
@@ -192,18 +194,16 @@ struct ImmersiveReaderView: View {
                 readerCanvas
                     .offset(x: reduceMotion ? 0 : crossVolumeDragOffset * 0.25)
                     .onAppear {
-                        canvasSize = geo.size
                         isViewportPortrait = geo.size.height >= geo.size.width
                     }
                     .onChange(of: geo.size) { _, newSize in
-                        canvasSize = newSize
                         isViewportPortrait = newSize.height >= newSize.width
                     }
             }
             .ignoresSafeArea()
             .simultaneousGesture(isPageCurlActive ? nil : swipePagingGesture)
             .onLongPressGesture(minimumDuration: 0.25, pressing: { pressing in
-                // 严格三路长按隔离：仅 AI 抽屉展开且开启超分时触发原图对比 (SPEC v1.3 §2.1.3)
+                // 仅 AI 抽屉展开且开启超分时触发原图对比
                 if activeLongPressMode == .aiOriginalCompare {
                     if pressing && !isComparingOriginal {
                         aiCompareHapticToken += 1
@@ -214,33 +214,36 @@ struct ImmersiveReaderView: View {
                 }
             }, perform: {})
 
-            // 顶部 2pt #0A84FF 零阻塞流式加载细进度条 (SPEC v1.3 §4.1)
-            if isCurrentPageLoading {
+            // 顶部 2pt #0A84FF 零阻塞流式加载细进度条 (SPEC v1.3 §4.1，流动动画防观感卡死)
+            if isCurrentPageLoading && remoteStreamError == nil {
                 VStack {
                     GeometryReader { geo in
-                        Rectangle()
-                            .fill(ThemeTokens.readerAccentBlue)
-                            .frame(width: geo.size.width * 0.65, height: 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        let barWidth = max(48, geo.size.width * 0.38)
+                        ZStack(alignment: .leading) {
+                            Rectangle()
+                                .fill(ThemeTokens.readerAccentBlue.opacity(0.22))
+                            Rectangle()
+                                .fill(ThemeTokens.readerAccentBlue)
+                                .frame(width: reduceMotion ? geo.size.width * 0.65 : barWidth)
+                                .offset(x: reduceMotion ? 0 : (loadingBarAnimating ? geo.size.width : -barWidth))
+                        }
+                        .clipped()
                     }
                     .frame(height: 2)
+                    .onAppear {
+                        guard !reduceMotion else { return }
+                        loadingBarAnimating = false
+                        withAnimation(.linear(duration: 1.15).repeatForever(autoreverses: false)) {
+                            loadingBarAnimating = true
+                        }
+                    }
+                    .onDisappear {
+                        loadingBarAnimating = false
+                    }
                     Spacer()
                 }
                 .allowsHitTesting(false)
             }
-
-            // 长按 0.35s 临时局部放大镜 (Loupe, SPEC v1.3 §2.1.3)
-            #if canImport(UIKit)
-            if let point = loupePoint,
-               activeLongPressMode == .loupe,
-               let uiImg = resolvedUIImage(for: currentDisplayPage) {
-                ReaderLoupeOverlayView(
-                    image: uiImg,
-                    touchPoint: point,
-                    canvasSize: canvasSize
-                )
-            }
-            #endif
 
             // 跨卷阻尼拉动边缘指示面板 (SPEC v1.3 §2.3)
             if crossVolumePullState != .idle {
@@ -441,6 +444,7 @@ struct ImmersiveReaderView: View {
             sleepTimerTask?.cancel()
             kavitaProgressSyncTask?.cancel()
             aiEnhanceTask?.cancel()
+            preloadTask?.cancel()
             undoJumpTask?.cancel()
             syncKavitaProgressImmediately(page: volume.currentPage)
             recordReadingSessionIfAllowed()
@@ -787,7 +791,7 @@ struct ImmersiveReaderView: View {
         } else if isPageCurlActive {
             #if canImport(UIKit)
             let pages = displayPages
-            let revision = decodedPages.count * 1000 + enhancedPages.count * 10 + (isComparingOriginal ? 1 : 0) + (temporarilyViewingFullSpread ? 2 : 0)
+            let revision = pageRenderRevision * 8 + (isComparingOriginal ? 1 : 0) + (temporarilyViewingFullSpread ? 2 : 0) + (settings.aiSuperResEnabled ? 4 : 0)
             ReaderPageCurlView(
                 totalCount: max(1, pages.count),
                 currentIndex: currentDisplayIndex,
@@ -797,9 +801,14 @@ struct ImmersiveReaderView: View {
                 imageRevision: revision,
                 imageProvider: { idx in
                     guard idx >= 0, idx < pages.count else { return nil }
-                    let dp = pages[idx]
-                    ensurePageDecoded(pageNumber: dp.physicalPage)
-                    return resolvedUIImage(for: dp)
+                    return resolvedUIImage(for: pages[idx])
+                },
+                onRequestPageDecode: { idx in
+                    guard idx >= 0, idx < pages.count else { return }
+                    let phys = pages[idx].physicalPage
+                    Task { @MainActor in
+                        ensurePageDecoded(pageNumber: phys)
+                    }
                 },
                 onIndexChanged: { newIdx in
                     guard newIdx >= 0, newIdx < pages.count else { return }
@@ -831,7 +840,6 @@ struct ImmersiveReaderView: View {
                 image: uiImg,
                 isLiveTextEnabled: isLiveTextEnabled,
                 isTouchLocked: isTouchLocked,
-                isLoupeAllowed: activeLongPressMode == .loupe,
                 onSingleTapNormalized: { point in
                     handleSingleTap(normalizedPoint: point)
                 },
@@ -847,9 +855,6 @@ struct ImmersiveReaderView: View {
                     } else {
                         isRTL ? goToPreviousPage() : goToNextPage()
                     }
-                },
-                onLoupeChanged: { point in
-                    loupePoint = point
                 }
             )
         } else {
@@ -907,6 +912,11 @@ struct ImmersiveReaderView: View {
         return UIImage(cgImage: cg)
     }
 
+    private func pageCacheKey(forPageIndex idx: Int) -> String {
+        let cropTag = settings.autoCropBorders ? Int((settings.cropTolerance * 100).rounded()) : -1
+        return "\(volume.id.uuidString)_\(idx)_c\(cropTag)"
+    }
+
     private func resolvedCGImage(for pageNumber: Int) -> CGImage? {
         if settings.aiSuperResEnabled && !isComparingOriginal, let enhanced = enhancedPages[pageNumber] {
             return enhanced
@@ -914,7 +924,7 @@ struct ImmersiveReaderView: View {
         if let cg = decodedPages[pageNumber] {
             return cg
         }
-        let key = "\(volume.id.uuidString)_\(max(0, pageNumber - 1))"
+        let key = pageCacheKey(forPageIndex: max(0, pageNumber - 1))
         if let cached = preloadCache.image(forKey: key) {
             return cached
         }
@@ -1698,192 +1708,262 @@ struct ImmersiveReaderView: View {
     }
 
     private func loadVisiblePages() {
+        evictOutOfWindowPages()
+
         let pagesToLoad = settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage]
         for page in pagesToLoad {
             ensurePageDecoded(pageNumber: page)
         }
         triggerSuperResolutionForVisiblePages()
 
-        // 后台预加载 [-1, +3] 窗口（覆盖本地 ZIP、SMB、WebDAV）
+        // 统一可取消的优先级后台预加载（优先 +1, +2, +3，再 -1），覆盖全格式（ZIP / PDF / RAR / SMB / WebDAV / 光鸭 / Kavita）
+        preloadTask?.cancel()
         let idx = max(0, volume.currentPage - 1)
-        if let reader = zipReader {
-            preloadCache.preloadWindow(
-                around: idx,
-                totalPages: reader.pageCount,
-                keyBuilder: { "\(volume.id.uuidString)_\($0)" },
-                loader: { pageIdx in
-                    guard let data = try? reader.readImageData(at: pageIdx) else { return nil }
-                    return ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
-                }
-            )
-        } else if let smb = smbZipReader {
-            let indices = PagePreloadCache.preloadIndices(around: idx, totalPages: smb.pageCount)
-            let volID = volume.id.uuidString
-            let autoCrop = settings.autoCropBorders
-            let tolerance = settings.cropTolerance
-            Task.detached(priority: .utility) {
-                for pageIdx in indices {
-                    let key = "\(volID)_\(pageIdx)"
-                    if preloadCache.image(forKey: key) != nil { continue }
-                    if let data = try? await smb.readImageData(at: pageIdx),
-                       let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
-                        let processed = autoCrop ? BorderCropDetector.cropBorders(from: cg, tolerance: tolerance) : cg
-                        preloadCache.store(processed, forKey: key)
-                        await MainActor.run {
-                            if decodedPages[pageIdx + 1] == nil {
-                                decodedPages[pageIdx + 1] = processed
-                            }
+        let volID = volume.id.uuidString
+        let autoCrop = settings.autoCropBorders
+        let tolerance = settings.cropTolerance
+        let cropTag = autoCrop ? Int((tolerance * 100).rounded()) : -1
+
+        let activeTotalCount: Int
+        if let r = zipReader { activeTotalCount = r.pageCount }
+        else if let r = pdfReader { activeTotalCount = r.pageCount }
+        else if let r = rarReader { activeTotalCount = r.pageCount }
+        else if let r = smbZipReader { activeTotalCount = r.pageCount }
+        else if let r = remoteZipReader { activeTotalCount = r.pageCount }
+        else if let r = kavitaReader { activeTotalCount = r.pageCount }
+        else { return }
+
+        let indices = PagePreloadCache.prioritizedPreloadIndices(
+            around: idx,
+            totalPages: activeTotalCount,
+            ahead: 3,
+            behind: 1
+        )
+        guard !indices.isEmpty else { return }
+
+        let localZip = zipReader
+        let localPdf = pdfReader
+        let localRar = rarReader
+        let smb = smbZipReader
+        let remote = remoteZipReader
+        let kavita = kavitaReader
+        let cache = preloadCache
+
+        preloadTask = Task.detached(priority: .utility) {
+            for pageIdx in indices {
+                guard !Task.isCancelled else { return }
+                let pageNum = pageIdx + 1
+                let key = "\(volID)_\(pageIdx)_c\(cropTag)"
+
+                if let cached = cache.image(forKey: key) {
+                    await MainActor.run {
+                        if decodedPages[pageNum] == nil {
+                            decodedPages[pageNum] = cached
+                            pageRenderRevision += 1
                         }
+                        if settings.aiSuperResEnabled && aiEnhanceTask == nil && enhancedPages[pageNum] == nil {
+                            triggerSuperResolutionForVisiblePages()
+                        }
+                    }
+                    continue
+                }
+
+                let rawCG: CGImage?
+                if let localZip {
+                    rawCG = autoreleasepool {
+                        guard let data = try? localZip.readImageData(at: pageIdx) else { return nil }
+                        return ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                    }
+                } else if let localPdf {
+                    rawCG = autoreleasepool {
+                        try? localPdf.renderPage(at: pageIdx, maxPixelSize: 2400)
+                    }
+                } else if let localRar {
+                    rawCG = autoreleasepool {
+                        guard let data = try? localRar.readImageData(at: pageIdx) else { return nil }
+                        return ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                    }
+                } else if let smb {
+                    if let data = try? await smb.readImageData(at: pageIdx) {
+                        rawCG = ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                    } else {
+                        rawCG = nil
+                    }
+                } else if let remote {
+                    if let data = try? await remote.readImageData(at: pageIdx) {
+                        rawCG = ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                    } else {
+                        rawCG = nil
+                    }
+                } else if let kavita {
+                    if let data = try? await kavita.readImageData(at: pageIdx) {
+                        rawCG = ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                    } else {
+                        rawCG = nil
+                    }
+                } else {
+                    rawCG = nil
+                }
+
+                guard !Task.isCancelled, let raw = rawCG else { continue }
+                let isWide = WideSpreadSplitPlanner.isWideSpread(width: raw.width, height: raw.height)
+                let processed = autoCrop ? BorderCropDetector.cropBorders(from: raw, tolerance: tolerance) : raw
+                // 缓存最终去白边后的图像，后续命中 0ms 零主线程像素计算
+                cache.store(processed, forKey: key)
+
+                await MainActor.run {
+                    if isWide { widePageIndices.insert(pageNum) }
+                    if decodedPages[pageNum] == nil {
+                        decodedPages[pageNum] = processed
+                        pageRenderRevision += 1
+                    }
+                    // 若开启 AI 超分且当前无正在进行的推理任务，顺势触发后台预推理
+                    if settings.aiSuperResEnabled && aiEnhanceTask == nil && enhancedPages[pageNum] == nil {
+                        triggerSuperResolutionForVisiblePages()
                     }
                 }
             }
-        } else if let remote = remoteZipReader {
-            let indices = PagePreloadCache.preloadIndices(around: idx, totalPages: remote.pageCount)
-            let volID = volume.id.uuidString
-            let autoCrop = settings.autoCropBorders
-            let tolerance = settings.cropTolerance
-            Task.detached(priority: .utility) {
-                for pageIdx in indices {
-                    let key = "\(volID)_\(pageIdx)"
-                    if preloadCache.image(forKey: key) != nil { continue }
-                    if let data = try? await remote.readImageData(at: pageIdx),
-                       let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
-                        let processed = autoCrop ? BorderCropDetector.cropBorders(from: cg, tolerance: tolerance) : cg
-                        preloadCache.store(processed, forKey: key)
-                        await MainActor.run {
-                            if decodedPages[pageIdx + 1] == nil {
-                                decodedPages[pageIdx + 1] = processed
-                            }
-                        }
-                    }
-                }
-            }
-        } else if let kavita = kavitaReader {
-            let indices = PagePreloadCache.preloadIndices(around: idx, totalPages: kavita.pageCount)
-            let volID = volume.id.uuidString
-            let autoCrop = settings.autoCropBorders
-            let tolerance = settings.cropTolerance
-            Task.detached(priority: .utility) {
-                for pageIdx in indices {
-                    let key = "\(volID)_\(pageIdx)"
-                    if preloadCache.image(forKey: key) != nil { continue }
-                    if let data = try? await kavita.readImageData(at: pageIdx),
-                       let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
-                        let processed = autoCrop ? BorderCropDetector.cropBorders(from: cg, tolerance: tolerance) : cg
-                        preloadCache.store(processed, forKey: key)
-                        await MainActor.run {
-                            if decodedPages[pageIdx + 1] == nil {
-                                decodedPages[pageIdx + 1] = processed
-                            }
-                        }
-                    }
-                }
-            }
+        }
+    }
+
+    private func evictOutOfWindowPages() {
+        let cur = volume.currentPage
+        for p in PagePreloadCache.evictablePages(existingPages: decodedPages.keys, around: cur, keepBehind: 6, keepAhead: 6) {
+            decodedPages.removeValue(forKey: p)
+        }
+        for p in PagePreloadCache.evictablePages(existingPages: enhancedPages.keys, around: cur, keepBehind: 2, keepAhead: 3) {
+            enhancedPages.removeValue(forKey: p)
         }
     }
 
     private func ensurePageDecoded(pageNumber: Int) {
         if decodedPages[pageNumber] != nil { return }
         let idx = max(0, pageNumber - 1)
-        let key = "\(volume.id.uuidString)_\(idx)"
+        let key = pageCacheKey(forPageIndex: idx)
 
-        var rawCG: CGImage?
+        // 命中内存缓存（已含去白边结果）：O(1) 瞬时返回，零主线程像素扫描
         if let cached = preloadCache.image(forKey: key) {
-            rawCG = cached
-        } else if let reader = zipReader, idx < reader.pageCount,
-                  let data = try? reader.readImageData(at: idx),
-                  let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
-            preloadCache.store(cg, forKey: key)
-            rawCG = cg
-        } else if let reader = pdfReader, idx < reader.pageCount,
-                  let cg = try? reader.renderPage(at: idx, maxPixelSize: 2400) {
-            preloadCache.store(cg, forKey: key)
-            rawCG = cg
-        } else if let reader = rarReader, idx < reader.pageCount,
-                  let data = try? reader.readImageData(at: idx),
-                  let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
-            preloadCache.store(cg, forKey: key)
-            rawCG = cg
-        } else if let smb = smbZipReader, idx < smb.pageCount {
-            Task {
-                if let data = try? await smb.readImageData(at: idx),
-                   let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
-                    preloadCache.store(cg, forKey: key)
-                    await MainActor.run {
-                        if WideSpreadSplitPlanner.isWideSpread(width: cg.width, height: cg.height) { widePageIndices.insert(pageNumber) }
-                        let finalImg = settings.autoCropBorders
-                            ? BorderCropDetector.cropBorders(from: cg, tolerance: settings.cropTolerance)
-                            : cg
-                        decodedPages[pageNumber] = finalImg
-                        triggerSuperResolutionForVisiblePages()
-                    }
-                }
+            if WideSpreadSplitPlanner.isWideSpread(width: cached.width, height: cached.height) {
+                widePageIndices.insert(pageNumber)
             }
-            return
-        } else if let remote = remoteZipReader, idx < remote.pageCount {
-            Task {
-                if let data = try? await remote.readImageData(at: idx),
-                   let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
-                    preloadCache.store(cg, forKey: key)
-                    await MainActor.run {
-                        if WideSpreadSplitPlanner.isWideSpread(width: cg.width, height: cg.height) { widePageIndices.insert(pageNumber) }
-                        let finalImg = settings.autoCropBorders
-                            ? BorderCropDetector.cropBorders(from: cg, tolerance: settings.cropTolerance)
-                            : cg
-                        decodedPages[pageNumber] = finalImg
-                        triggerSuperResolutionForVisiblePages()
-                    }
-                }
-            }
-            return
-        } else if let kavita = kavitaReader, idx < kavita.pageCount {
-            Task {
-                if let data = try? await kavita.readImageData(at: idx),
-                   let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 2400) {
-                    preloadCache.store(cg, forKey: key)
-                    await MainActor.run {
-                        if WideSpreadSplitPlanner.isWideSpread(width: cg.width, height: cg.height) { widePageIndices.insert(pageNumber) }
-                        let finalImg = settings.autoCropBorders
-                            ? BorderCropDetector.cropBorders(from: cg, tolerance: settings.cropTolerance)
-                            : cg
-                        decodedPages[pageNumber] = finalImg
-                        triggerSuperResolutionForVisiblePages()
-                    }
-                }
-            }
+            decodedPages[pageNumber] = cached
+            pageRenderRevision += 1
             return
         }
 
-        guard let img = rawCG else { return }
-        if WideSpreadSplitPlanner.isWideSpread(width: img.width, height: img.height) {
-            widePageIndices.insert(pageNumber)
+        // 去重：避免同一页被并发重复解码
+        guard !inFlightDecodePages.contains(pageNumber) else { return }
+        inFlightDecodePages.insert(pageNumber)
+
+        let autoCrop = settings.autoCropBorders
+        let tolerance = settings.cropTolerance
+        let localZip = zipReader
+        let localPdf = pdfReader
+        let localRar = rarReader
+        let smb = smbZipReader
+        let remote = remoteZipReader
+        let kavita = kavitaReader
+        let cache = preloadCache
+
+        // 全部本地/远程解压、降采样与去白边均在后台高优线程完成，彻底不阻塞主线程 UI
+        Task.detached(priority: .userInitiated) {
+            let rawCG: CGImage?
+            if let localZip, idx < localZip.pageCount {
+                rawCG = autoreleasepool {
+                    guard let data = try? localZip.readImageData(at: idx) else { return nil }
+                    return ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                }
+            } else if let localPdf, idx < localPdf.pageCount {
+                rawCG = autoreleasepool {
+                    try? localPdf.renderPage(at: idx, maxPixelSize: 2400)
+                }
+            } else if let localRar, idx < localRar.pageCount {
+                rawCG = autoreleasepool {
+                    guard let data = try? localRar.readImageData(at: idx) else { return nil }
+                    return ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                }
+            } else if let smb, idx < smb.pageCount {
+                if let data = try? await smb.readImageData(at: idx) {
+                    rawCG = ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                } else {
+                    rawCG = nil
+                }
+            } else if let remote, idx < remote.pageCount {
+                if let data = try? await remote.readImageData(at: idx) {
+                    rawCG = ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                } else {
+                    rawCG = nil
+                }
+            } else if let kavita, idx < kavita.pageCount {
+                if let data = try? await kavita.readImageData(at: idx) {
+                    rawCG = ImageIODecoder.downsample(data: data, maxPixelSize: 2400)
+                } else {
+                    rawCG = nil
+                }
+            } else {
+                rawCG = nil
+            }
+
+            let finalImg: CGImage?
+            let isWide: Bool
+            if let raw = rawCG {
+                isWide = WideSpreadSplitPlanner.isWideSpread(width: raw.width, height: raw.height)
+                let processed = autoCrop ? BorderCropDetector.cropBorders(from: raw, tolerance: tolerance) : raw
+                cache.store(processed, forKey: key)
+                finalImg = processed
+            } else {
+                isWide = false
+                finalImg = nil
+            }
+
+            await MainActor.run {
+                inFlightDecodePages.remove(pageNumber)
+                guard let finalImg else { return }
+                if isWide { widePageIndices.insert(pageNumber) }
+                decodedPages[pageNumber] = finalImg
+                pageRenderRevision += 1
+                triggerSuperResolutionForVisiblePages()
+            }
         }
-        let finalImg = settings.autoCropBorders
-            ? BorderCropDetector.cropBorders(from: img, tolerance: settings.cropTolerance)
-            : img
-        decodedPages[pageNumber] = finalImg
     }
 
+    /// 两阶段 AI 超分推理队列：
+    /// 阶段 1：高优推理当前可见页（显示实时推理进度）；
+    /// 阶段 2：当前页就绪后，后台静默预推理后续 [+1, +2] 页（不打扰当前阅读 HUD）。
     private func triggerSuperResolutionForVisiblePages() {
         aiEnhanceTask?.cancel()
+        aiEnhanceTask = nil
         guard settings.aiSuperResEnabled else {
             aiInferenceProgress = nil
             return
         }
-        let pages = settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage]
+
+        let visiblePages = settings.layoutMode == .doublePage ? currentSpread.pages : [volume.currentPage]
+        let plan = PagePreloadCache.aiPreInferencePages(
+            visiblePages: visiblePages,
+            totalPages: volume.totalPages,
+            lookahead: 2
+        )
         let strength = settings.aiStrength
         let preserve = settings.preserveScreentone
-        let pending = pages.compactMap { p -> (Int, CGImage)? in
+        let volID = volume.id.uuidString
+        let autoCrop = settings.autoCropBorders
+        let tolerance = settings.cropTolerance
+
+        let pendingVisible = plan.visible.compactMap { p -> (Int, CGImage)? in
             guard enhancedPages[p] == nil, let base = decodedPages[p] else { return nil }
             return (p, base)
         }
-        guard !pending.isEmpty else {
+        let pendingPrefetch = plan.prefetch.filter { enhancedPages[$0] == nil }
+
+        guard !pendingVisible.isEmpty || !pendingPrefetch.isEmpty else {
             aiInferenceProgress = nil
             return
         }
 
         aiEnhanceTask = Task {
-            for (page, base) in pending {
+            // 阶段 1：高优推理当前可见页
+            for (page, base) in pendingVisible {
                 guard !Task.isCancelled else { return }
                 let result = await SuperResolutionPipeline.shared.enhance(
                     image: base,
@@ -1898,10 +1978,37 @@ struct ImmersiveReaderView: View {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     enhancedPages[page] = result
+                    pageRenderRevision += 1
                 }
             }
             await MainActor.run {
                 aiInferenceProgress = nil
+            }
+
+            // 阶段 2：后台静默预推理后续 [+1, +2] 页
+            for nextPage in pendingPrefetch {
+                guard !Task.isCancelled else { return }
+                let baseImage: CGImage? = await MainActor.run {
+                    if enhancedPages[nextPage] != nil { return nil }
+                    if let decoded = decodedPages[nextPage] { return decoded }
+                    let key = pageCacheKey(forPageIndex: max(0, nextPage - 1))
+                    return preloadCache.image(forKey: key)
+                }
+                guard let base = baseImage, !Task.isCancelled else { continue }
+                let result = await SuperResolutionPipeline.shared.enhance(
+                    image: base,
+                    strength: strength,
+                    preserveScreentone: preserve
+                )
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    enhancedPages[nextPage] = result
+                    pageRenderRevision += 1
+                }
+            }
+
+            await MainActor.run {
+                aiEnhanceTask = nil
             }
         }
     }

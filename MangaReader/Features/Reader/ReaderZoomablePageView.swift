@@ -7,20 +7,17 @@ import VisionKit
 
 /// 底层桥接 UIScrollView 的 60fps 漫画单页画布 (SPEC §2.1 & v1.3 §2.1)
 /// 支持：Aspect Fit 居中防裁切、双指捏合缩放 (1x-4x) + 磁吸 1.0x、双击 1.0x <-> 2.2x、
-/// 放大态热区平移与边缘超拖 >48pt 翻页、0.35s 长按局部放大镜 (Loupe)、VisionKit 实况文本。
+/// 放大态热区平移与边缘超拖 >48pt 翻页、VisionKit 实况文本。
 @MainActor
 struct ReaderZoomablePageView: UIViewRepresentable {
     let image: UIImage
     let isLiveTextEnabled: Bool
     let isTouchLocked: Bool
-    var isLoupeAllowed: Bool = false
     let onSingleTapNormalized: (CGPoint) -> Void
     let onZoomChanged: ((CGFloat) -> Void)?
     var onZoomSnapToOne: (() -> Void)? = nil
     /// 放大态触边后继续过度拖动 > 48pt 触发翻页；参数为拖拽方向（正值向右拖，负值向左拖）
     var onEdgeOverdragPageTurn: ((CGFloat) -> Void)? = nil
-    /// 局部放大镜触点回调（画布坐标系 pt；松手传 nil）
-    var onLoupeChanged: ((CGPoint?) -> Void)? = nil
 
     func makeUIView(context: Context) -> UIScrollView {
         let scrollView = UIScrollView()
@@ -59,16 +56,6 @@ struct ReaderZoomablePageView: UIViewRepresentable {
         singleTap.require(toFail: doubleTap)
         scrollView.addGestureRecognizer(singleTap)
 
-        let loupeLongPress = UILongPressGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handleLoupeLongPress(_:))
-        )
-        loupeLongPress.minimumPressDuration = 0.35
-        loupeLongPress.allowableMovement = 14
-        loupeLongPress.isEnabled = isLoupeAllowed && !isTouchLocked && !isLiveTextEnabled
-        scrollView.addGestureRecognizer(loupeLongPress)
-        context.coordinator.loupeRecognizer = loupeLongPress
-
         #if canImport(VisionKit)
         if ImageAnalyzer.isSupported {
             let interaction = ImageAnalysisInteraction()
@@ -85,13 +72,10 @@ struct ReaderZoomablePageView: UIViewRepresentable {
 
     func updateUIView(_ scrollView: UIScrollView, context: Context) {
         context.coordinator.isTouchLocked = isTouchLocked
-        context.coordinator.isLoupeAllowed = isLoupeAllowed
         context.coordinator.onSingleTapNormalized = onSingleTapNormalized
         context.coordinator.onZoomChanged = onZoomChanged
         context.coordinator.onZoomSnapToOne = onZoomSnapToOne
         context.coordinator.onEdgeOverdragPageTurn = onEdgeOverdragPageTurn
-        context.coordinator.onLoupeChanged = onLoupeChanged
-        context.coordinator.loupeRecognizer?.isEnabled = isLoupeAllowed && !isTouchLocked && !isLiveTextEnabled
 
         let imageChanged = context.coordinator.imageView?.image !== image
         if imageChanged {
@@ -100,7 +84,6 @@ struct ReaderZoomablePageView: UIViewRepresentable {
                 scrollView.setZoomScale(1.0, animated: false)
                 onZoomChanged?(1.0)
             }
-            onLoupeChanged?(nil)
         }
 
         #if canImport(VisionKit)
@@ -129,12 +112,10 @@ struct ReaderZoomablePageView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(
             isTouchLocked: isTouchLocked,
-            isLoupeAllowed: isLoupeAllowed,
             onSingleTapNormalized: onSingleTapNormalized,
             onZoomChanged: onZoomChanged,
             onZoomSnapToOne: onZoomSnapToOne,
-            onEdgeOverdragPageTurn: onEdgeOverdragPageTurn,
-            onLoupeChanged: onLoupeChanged
+            onEdgeOverdragPageTurn: onEdgeOverdragPageTurn
         )
     }
 
@@ -142,14 +123,11 @@ struct ReaderZoomablePageView: UIViewRepresentable {
     final class Coordinator: NSObject, UIScrollViewDelegate {
         weak var scrollView: UIScrollView?
         weak var imageView: UIImageView?
-        weak var loupeRecognizer: UILongPressGestureRecognizer?
         var isTouchLocked: Bool
-        var isLoupeAllowed: Bool
         var onSingleTapNormalized: (CGPoint) -> Void
         var onZoomChanged: ((CGFloat) -> Void)?
         var onZoomSnapToOne: (() -> Void)?
         var onEdgeOverdragPageTurn: ((CGFloat) -> Void)?
-        var onLoupeChanged: ((CGPoint?) -> Void)?
 
         #if canImport(VisionKit)
         let analyzer = ImageAnalyzer()
@@ -158,20 +136,16 @@ struct ReaderZoomablePageView: UIViewRepresentable {
 
         init(
             isTouchLocked: Bool,
-            isLoupeAllowed: Bool,
             onSingleTapNormalized: @escaping (CGPoint) -> Void,
             onZoomChanged: ((CGFloat) -> Void)?,
             onZoomSnapToOne: (() -> Void)?,
-            onEdgeOverdragPageTurn: ((CGFloat) -> Void)?,
-            onLoupeChanged: ((CGPoint?) -> Void)?
+            onEdgeOverdragPageTurn: ((CGFloat) -> Void)?
         ) {
             self.isTouchLocked = isTouchLocked
-            self.isLoupeAllowed = isLoupeAllowed
             self.onSingleTapNormalized = onSingleTapNormalized
             self.onZoomChanged = onZoomChanged
             self.onZoomSnapToOne = onZoomSnapToOne
             self.onEdgeOverdragPageTurn = onEdgeOverdragPageTurn
-            self.onLoupeChanged = onLoupeChanged
         }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? {
@@ -258,20 +232,6 @@ struct ReaderZoomablePageView: UIViewRepresentable {
                 onSingleTapNormalized(normalized)
             case .normalTapZone:
                 onSingleTapNormalized(normalized)
-            }
-        }
-
-        @objc func handleLoupeLongPress(_ recognizer: UILongPressGestureRecognizer) {
-            guard isLoupeAllowed, !isTouchLocked, let scrollView else {
-                onLoupeChanged?(nil)
-                return
-            }
-            switch recognizer.state {
-            case .began, .changed:
-                let point = recognizer.location(in: scrollView)
-                onLoupeChanged?(point)
-            default:
-                onLoupeChanged?(nil)
             }
         }
     }
