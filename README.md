@@ -44,3 +44,9 @@ open MangaReader.xcodeproj
 - [x] **Phase 1（MVP 本地闭环）**：Design System + 3 Tab 主框架 + 本地 CBZ/ZIP/PDF 导入 + `ComicInfo.xml` 解析 + 全屏深色 HUD 阅读器（互斥状态机、RTL 滑块、ImageIO 防 OOM、条漫切片）+ 存储管理与一键清缓存
 - [x] **Phase 2（私有云与同步）**：WebDAV (`PROPFIND` + `Range`) + Komga (OPDS-PSE) + 远程目录树浏览器 + Wi-Fi 网页传书 (`NWListener`) + Face ID 隐私书架 + 后台防窥模糊 + 自动去白边 + iPad 横屏双页排版
 - [x] **Phase 3（画质增强与外设）**：端侧 Core ML `512×512` 分块超分去噪（保网点 `1×` / `2×` 超分 + 长按对比）+ VisionKit Live Text 实况文本 + 蓝牙手柄/键盘映射（遵守 Guideline 2.5.9）+ 国内网盘 OpenAPI OAuth2 PKCE
+
+## 许可证
+
+- 项目源代码采用 **Apache License 2.0**，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+- 第三方依赖、UnRAR 许可以及 Core ML 模型权重授权见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 注意：MangaJaNai / IllustrationJaNai 等模型权重为**非商业**授权（CC BY-NC-SA 4.0），不适用 Apache-2.0，请勿直接商用。
