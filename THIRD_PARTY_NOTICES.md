@@ -40,11 +40,11 @@ UnRAR 许可证要求随分发保留以下段落：
 
 | 模型 | 上游 / 授权说明 |
 |---|---|
-| MangaJaNai V1 | https://github.com/the-database/MangaJaNai ；OpenModelDB 标注为 **CC BY-NC-SA 4.0（非商业）** |
-| IllustrationJaNai V3 | OpenModelDB 标注为 **CC BY-NC-SA 4.0（非商业）**：https://openmodeldb.info/models/4x-IllustrationJaNai-V1-ESRGAN |
-| Waifu2x 系列 | 各变体授权不同，分发/商用前需逐个确认上游仓库 |
+| MangaJaNai V1 | https://github.com/the-database/MangaJaNai ；仓库 `LICENSE` 为 **CC BY-NC 4.0（非商业，无 SA）** |
+| IllustrationJaNai V3 | OpenModelDB 标注为 **CC BY-NC-SA 4.0（非商业）**：https://openmodeldb.info/models/4x-IllustrationJaNai-V1-ESRGAN （V3-detail 变体建议再向上游作者确认） |
+| Waifu2x 系列 | https://github.com/nagadomi/nunif ；仓库与权重随附 **MIT**，商用前建议确认 |
 
-> 如果你要商用、或要重新分发模型权重，请先向上游确认授权，并保留署名。建议同时把 Hugging Face 模型仓库的 `license` 字段改为准确值（目前为 `other`）。
+> 如果你要商用、或要重新分发模型权重，请先向上游确认授权，并保留署名。Hugging Face 模型仓库已更新为 `license: other` + 逐模型授权表 + `LICENSES/` 全文：https://huggingface.co/22ppw/manga-reader-coreml-models
 
 ## 5. 项目自带素材
 

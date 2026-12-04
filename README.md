@@ -49,4 +49,4 @@ open MangaReader.xcodeproj
 
 - 项目源代码采用 **Apache License 2.0**，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 - 第三方依赖、UnRAR 许可以及 Core ML 模型权重授权见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- 注意：MangaJaNai / IllustrationJaNai 等模型权重为**非商业**授权（CC BY-NC-SA 4.0），不适用 Apache-2.0，请勿直接商用。
+- 注意：MangaJaNai（CC BY-NC 4.0）、IllustrationJaNai（CC BY-NC-SA 4.0）、Waifu2x（MIT）等模型权重**不适用** Apache-2.0，且前两者禁止商业使用，请勿直接商用。
