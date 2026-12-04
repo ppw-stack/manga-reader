@@ -122,17 +122,9 @@ struct BookshelfView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            // 顶部锚点 + 下拉 > 60pt 快捷搜索触发器 (SPEC v1.3 §3.1)
-                            GeometryReader { geo in
-                                Color.clear
-                                    .onChange(of: geo.frame(in: .named("bookshelf_scroll")).minY) { _, minY in
-                                        if minY > 60 && !isSearchActive {
-                                            isSearchActive = true
-                                        }
-                                    }
-                            }
-                            .frame(height: 0)
-                            .id("bookshelf_top")
+                            Color.clear
+                                .frame(height: 0)
+                                .id("bookshelf_top")
 
                             if scanner.isScanning {
                                 HStack(spacing: 8) {
@@ -169,7 +161,9 @@ struct BookshelfView: View {
                         .padding(.horizontal, ThemeTokens.screenHorizontalPadding)
                         .padding(.bottom, 24)
                     }
-                    .coordinateSpace(name: "bookshelf_scroll")
+                    .refreshable {
+                        await scanner.scanAllConfiguredSources(context: modelContext)
+                    }
                     .onChange(of: scrollToTopTrigger) { _, _ in
                         withAnimation(reduceMotion ? .none : .snappy(duration: 0.3)) {
                             proxy.scrollTo("bookshelf_top", anchor: .top)

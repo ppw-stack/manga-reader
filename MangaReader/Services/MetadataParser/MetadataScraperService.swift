@@ -497,7 +497,7 @@ public final class MetadataScraperService: @unchecked Sendable {
             series.isOngoing = ongoing
         }
 
-        let hasExistingCover = series.coverCachePath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+        let hasExistingCover = series.hasValidCover
         if (replaceCover || !hasExistingCover),
            let coverURLStr = enriched.coverURL,
            let coverURL = URL(string: coverURLStr) {
@@ -664,6 +664,6 @@ public final class MetadataScraperService: @unchecked Sendable {
         let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.85]
         CGImageDestinationAddImage(dest, cg, options as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
-        return fileURL.path
+        return fileURL.lastPathComponent
     }
 }

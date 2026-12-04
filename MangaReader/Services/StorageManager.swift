@@ -61,6 +61,27 @@ public final class StorageManager: @unchecked Sendable {
         }
     }
 
+    /// 沙盒容器 UUID 变更兼容解析：同时支持新版纯文件名（如 `abc.jpg`）与旧版绝对路径，
+    /// 即使 iOS 覆盖升级/SideStore 重签导致容器 UUID 变化也能自动定位到当前 `Thumbnails/` 下的真实文件。
+    public func resolveThumbnailURL(for storedPath: String?) -> URL? {
+        guard let raw = storedPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              !raw.hasPrefix("bundle://") else {
+            return nil
+        }
+        let fm = FileManager.default
+        if raw.hasPrefix("/"), fm.fileExists(atPath: raw) {
+            return URL(fileURLWithPath: raw)
+        }
+        let fileName = (raw as NSString).lastPathComponent
+        guard !fileName.isEmpty else { return nil }
+        let candidate = thumbnailsDirectory.appendingPathComponent(fileName)
+        if fm.fileExists(atPath: candidate.path) {
+            return candidate
+        }
+        return nil
+    }
+
     public func calculateBreakdown() -> StorageBreakdown {
         StorageBreakdown(
             localComicsBytes: directorySize(at: localComicsDirectory),

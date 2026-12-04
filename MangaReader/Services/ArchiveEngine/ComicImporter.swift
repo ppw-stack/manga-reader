@@ -108,7 +108,7 @@ public enum ComicImporter {
         let targetSeries: ComicSeries
         if let existingSeries {
             targetSeries = existingSeries
-            if targetSeries.coverCachePath == nil, let savedCoverPath {
+            if !targetSeries.hasValidCover, let savedCoverPath {
                 targetSeries.coverCachePath = savedCoverPath
             }
             targetSeries.lastReadAt = Date()
@@ -151,12 +151,12 @@ public enum ComicImporter {
     public static func deleteSeries(_ series: ComicSeries, from context: ModelContext) {
         let fm = FileManager.default
         for vol in series.volumes {
-            if let path = vol.localCachePath, !path.hasPrefix("bundle://"), fm.fileExists(atPath: path) {
-                try? fm.removeItem(atPath: path)
+            if let url = vol.resolvedLocalCacheURL {
+                try? fm.removeItem(at: url)
             }
         }
-        if let cover = series.coverCachePath, !cover.hasPrefix("bundle://"), fm.fileExists(atPath: cover) {
-            try? fm.removeItem(atPath: cover)
+        if let coverURL = series.resolvedCoverURL {
+            try? fm.removeItem(at: coverURL)
         }
         context.delete(series)
         try? context.save()
@@ -176,6 +176,6 @@ public enum ComicImporter {
         let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.82]
         CGImageDestinationAddImage(dest, image, options as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
-        return fileURL.path
+        return fileURL.lastPathComponent
     }
 }

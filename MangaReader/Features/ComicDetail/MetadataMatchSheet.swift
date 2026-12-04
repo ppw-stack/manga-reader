@@ -141,8 +141,7 @@ struct MetadataMatchSheet: View {
                 if query.isEmpty {
                     query = MangaTitleCleaner.clean(series.title)
                 }
-                let hasCover = series.coverCachePath.map { FileManager.default.fileExists(atPath: $0) } ?? false
-                replaceCover = !hasCover
+                replaceCover = !series.hasValidCover
                 performSearch()
             }
         }

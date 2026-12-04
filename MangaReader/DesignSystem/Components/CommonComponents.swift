@@ -164,7 +164,10 @@ struct ComicCoverView: View {
             }
             return nil
         }
-        return UIImage(contentsOfFile: path)
+        if let resolvedURL = StorageManager.shared.resolveThumbnailURL(for: path) {
+            return UIImage(contentsOfFile: resolvedURL.path)
+        }
+        return nil
     }
     #endif
 }

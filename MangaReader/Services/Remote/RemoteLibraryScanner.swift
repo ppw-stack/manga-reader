@@ -401,8 +401,8 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
             let fileSizeBytes: Int64
         }
 
-        // 若作品缺少封面，顺带触发后台封面提取自愈
-        if series.coverCachePath == nil {
+        // 若作品缺少有效封面，顺带触发后台封面提取自愈
+        if !series.hasValidCover {
             scheduleCoverExtraction(
                 sourceID: sourceID,
                 protocolType: proto,
@@ -515,7 +515,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
         }
 
         let jobs: [CoverJob] = seriesList.compactMap { series in
-            guard series.coverCachePath == nil,
+            guard !series.hasValidCover,
                   let firstVol = series.sortedVolumes.first,
                   let remotePath = firstVol.remotePath,
                   firstVol.fileFormat == "CBZ" || firstVol.fileFormat == "ZIP" else {
@@ -666,7 +666,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
         let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.80]
         CGImageDestinationAddImage(dest, image, options as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { return nil }
-        return fileURL.path
+        return fileURL.lastPathComponent
     }
 
     private static func extractVolumeNumber(from title: String) -> Double? {
@@ -773,7 +773,7 @@ public final class RemoteLibraryScanner: @unchecked Sendable {
             }
 
             // 拉取并缓存系列真实封面
-            let needsCover = seriesModel.coverCachePath.map { !FileManager.default.fileExists(atPath: $0) } ?? true
+            let needsCover = !seriesModel.hasValidCover
             if needsCover,
                let coverData = try? await KavitaClient.shared.fetchSeriesCoverData(sourceID: sourceID, seriesId: kavitaSeries.id),
                let cg = ImageIODecoder.downsample(data: coverData, maxPixelSize: 600),

@@ -182,6 +182,27 @@ final class Phase2ServicesTests: XCTestCase {
         XCTAssertEqual(saved.lastPathComponent, "sample.cbz")
         XCTAssertEqual(try Data(contentsOf: saved), payload)
     }
+
+    func testStorageManagerResolvesThumbnailsAcrossSandboxUUIDRotation() throws {
+        let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+
+        let storage = StorageManager(rootDirectory: tmpRoot)
+        let realFile = storage.thumbnailsDirectory.appendingPathComponent("cover-uuid-123.jpg")
+        try Data([0xFF, 0xD8, 0xFF, 0xD9]).write(to: realFile)
+
+        // 1) 模拟 iOS 升级后旧沙盒 UUID 绝对路径失效，但文件已迁移至新容器 Thumbnails 目录
+        let staleOldContainerPath = "/var/mobile/Containers/Data/Application/OLD-UUID-9999/Library/Application Support/MangaReader/Thumbnails/cover-uuid-123.jpg"
+        let resolvedFromOld = storage.resolveThumbnailURL(for: staleOldContainerPath)
+        XCTAssertEqual(resolvedFromOld?.path, realFile.path)
+
+        // 2) 新版纯文件名格式直接解析
+        let resolvedFromFilename = storage.resolveThumbnailURL(for: "cover-uuid-123.jpg")
+        XCTAssertEqual(resolvedFromFilename?.path, realFile.path)
+
+        // 3) 不存在的封面返回 nil
+        XCTAssertNil(storage.resolveThumbnailURL(for: "missing-cover.jpg"))
+    }
 }
 
 private final class LockedTestBox: @unchecked Sendable {

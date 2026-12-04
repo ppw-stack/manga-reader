@@ -47,6 +47,7 @@ struct MangaReaderApp: App {
                     .environment(readerSettings)
                     .onAppear {
                         SampleLibrarySeeder.removeLegacyMockDataIfNeeded(context: sharedModelContainer.mainContext)
+                        Self.repairSandboxPathsIfNeeded(context: sharedModelContainer.mainContext)
                     }
 
                 // 多任务后台防窥模糊遮罩 (SPEC §2.2 & §5.2)
@@ -70,5 +71,37 @@ struct MangaReaderApp: App {
             .animation(.easeInOut(duration: 0.2), value: scenePhase)
         }
         .modelContainer(sharedModelContainer)
+    }
+
+    /// 启动时自动将存量 SwiftData 中的旧沙盒绝对路径（含已变更的容器 UUID）归一化为纯文件名 / 当前路径
+    @MainActor
+    private static func repairSandboxPathsIfNeeded(context: ModelContext) {
+        var didModify = false
+        if let allSeries = try? context.fetch(FetchDescriptor<ComicSeries>()) {
+            for series in allSeries {
+                guard let raw = series.coverCachePath,
+                      raw.hasPrefix("/"),
+                      let resolved = StorageManager.shared.resolveThumbnailURL(for: raw) else {
+                    continue
+                }
+                series.coverCachePath = resolved.lastPathComponent
+                didModify = true
+            }
+        }
+        if let allVolumes = try? context.fetch(FetchDescriptor<ComicVolume>()) {
+            for volume in allVolumes {
+                guard let raw = volume.localCachePath,
+                      raw.hasPrefix("/"),
+                      !FileManager.default.fileExists(atPath: raw),
+                      let resolved = volume.resolvedLocalCacheURL else {
+                    continue
+                }
+                volume.localCachePath = resolved.path
+                didModify = true
+            }
+        }
+        if didModify {
+            try? context.save()
+        }
     }
 }

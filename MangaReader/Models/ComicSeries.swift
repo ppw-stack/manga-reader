@@ -155,4 +155,16 @@ public final class ComicSeries {
     public var overallProgressPercent: Int {
         Int((overallProgressRatio * 100).rounded())
     }
+
+    /// 解析当前沙盒中真实可读的封面缩略图 URL（兼容旧版绝对路径与新版纯文件名）
+    public var resolvedCoverURL: URL? {
+        StorageManager.shared.resolveThumbnailURL(for: coverCachePath)
+    }
+
+    /// 封面是否真实可用（内置 bundle 资源或沙盒内真实存在的文件）
+    public var hasValidCover: Bool {
+        guard let coverCachePath, !coverCachePath.isEmpty else { return false }
+        if coverCachePath.hasPrefix("bundle://") { return true }
+        return resolvedCoverURL != nil
+    }
 }
