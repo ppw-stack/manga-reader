@@ -4,8 +4,8 @@
 
 # Taka
 
-[![Release](https://img.shields.io/github/v/release/ppw-stack/manga-reader?display_name=tag)](https://github.com/ppw-stack/manga-reader/releases)
-[![CI](https://github.com/ppw-stack/manga-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/ppw-stack/manga-reader/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ppw-stack/taka?display_name=tag)](https://github.com/ppw-stack/taka/releases)
+[![CI](https://github.com/ppw-stack/taka/actions/workflows/ci.yml/badge.svg)](https://github.com/ppw-stack/taka/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-iOS%2017%2B%20%7C%20iPadOS%2017%2B-blue)
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-orange)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
@@ -93,7 +93,7 @@ open MangaReader.xcodeproj
 
 ### 品牌命名与旧版兼容
 
-Taka 是对外品牌名；为保持工程引用与旧版数据兼容，GitHub 仓库 slug `ppw-stack/manga-reader`、Swift 包 `MangaReaderCore`、Xcode Target / Scheme `MangaReader`、默认 Bundle ID `com.ppwstack.mangareader` 及既有 `mangareader` URL Scheme 均保持不变。历史 `UserDefaults` / `Keychain` 标识也继续沿用，不随品牌更名迁移。
+Taka 是对外品牌名，GitHub 仓库使用 `ppw-stack/taka`。为保持工程引用与旧版数据兼容，Swift 包 `MangaReaderCore`、Xcode Target / Scheme `MangaReader`、默认 Bundle ID `com.ppwstack.mangareader` 及既有 `mangareader` URL Scheme 均保持不变。历史 `UserDefaults` / `Keychain` 标识也继续沿用，不随品牌更名迁移。
 
 ## 隐私与诊断日志
 
@@ -105,7 +105,7 @@ Taka 是对外品牌名；为保持工程引用与旧版数据兼容，GitHub �
 
 `.github/workflows/release-ios-ota.yml` 通过 `workflow_dispatch` 手动触发，构建未签名 IPA 并推送到 OTA 服务器。它依赖上游仓库 `deploy` environment 中的 6 个 Secrets（`SERVER_HOST` / `SERVER_PORT` / `SERVER_USER` / `SERVER_SSH_KEY` / `SERVER_TARGET_DIR` / `OTA_BASE_URL`）。
 
-该 job 已加 `if: github.repository == 'ppw-stack/manga-reader'`，**Fork 仓库中会直接跳过**，不会因缺少 Secrets 而失败。自行部署请参考 [docs/ios-ota-deploy.md](docs/ios-ota-deploy.md) 并配置自己的 Secrets。
+该 job 已加 `if: github.repository == 'ppw-stack/taka'`，**Fork 仓库中会直接跳过**，不会因缺少 Secrets 而失败。自行部署请参考 [docs/ios-ota-deploy.md](docs/ios-ota-deploy.md) 并配置自己的 Secrets。
 
 ## 研发里程碑与路线图
 
@@ -119,6 +119,33 @@ Taka 是对外品牌名；为保持工程引用与旧版数据兼容，GitHub �
 - [ ] **CloudKit 跨设备轻量进度同步**：仅同步页码、书签与收藏索引（不同步大体积漫画文件），当前版本仅使用本地持久化 SwiftData 容器
 - [ ] **更多国内网盘适配**：阿里云盘、百度网盘（当前已支持 iCloud Drive 与光鸭网盘）
 - [ ] **Apple Pencil Pro 手势交互（iPadOS 17.5+）**：双击/捏合手势绑定与 `ReaderSettings` 对应偏好键（含放大镜持久化开关）
+
+## Developing
+
+想参与贡献或在本地运行？请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+```bash
+swift test                       # 核心引擎单元测试（无需 Xcode）
+xcodegen generate                # 生成 Xcode 工程
+./scripts/capture-screenshots.sh # 重新生成 README 界面截图（需要 iOS 模拟器）
+```
+
+- 目录结构与分层见上文“架构概览”，规格文档见 [docs/](docs/)。
+- 提交前请确认 `swift test` 通过、`git diff --check` 无报错，其余清单见贡献指南。
+
+<a href="https://github.com/ppw-stack/taka/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=ppw-stack/taka&max=500&columns=30" alt="Taka contributors" />
+</a>
+
+## Star History
+
+<a href="https://star-history.com/#ppw-stack/taka&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ppw-stack/taka&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ppw-stack/taka&type=Date" />
+    <img alt="GitHub star history chart for ppw-stack/taka" src="https://api.star-history.com/svg?repos=ppw-stack/taka&type=Date" width="880" />
+  </picture>
+</a>
 
 ## 许可证
 

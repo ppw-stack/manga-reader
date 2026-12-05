@@ -16,7 +16,7 @@
 
 推荐通过 GitHub 的私密漏洞报告（Private Vulnerability Reporting）提交：
 
-- https://github.com/ppw-stack/manga-reader/security/advisories/new
+- https://github.com/ppw-stack/taka/security/advisories/new
 
 > 私密漏洞报告需要在仓库 **Settings → Code security → Private vulnerability reporting** 中启用；若该入口返回 404 或不可用，请使用下面的替代方式。
 

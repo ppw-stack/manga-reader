@@ -535,7 +535,7 @@ public enum MangaDexMetadataParser {
 public final class MetadataScraperService: @unchecked Sendable {
     public static let shared = MetadataScraperService()
 
-    private static let userAgent = "Taka-iOS/1.0 (https://github.com/ppw-stack/manga-reader)"
+    private static let userAgent = "Taka-iOS/1.0 (https://github.com/ppw-stack/taka)"
     private let session: URLSession
     private let rateLimiter: MetadataAPIRateLimiter
 

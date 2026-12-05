@@ -88,7 +88,7 @@ public final class TrackingAuthService: @unchecked Sendable {
     public static let shared = TrackingAuthService()
     public static let callbackScheme = "mangareader"
     public static let redirectURI = "mangareader://oauth/tracking"
-    public static let userAgent = "Taka-iOS/1.0 (https://github.com/ppw-stack/manga-reader)"
+    public static let userAgent = "Taka-iOS/1.0 (https://github.com/ppw-stack/taka)"
 
     private let session: URLSession
     private let keychain: KeychainService

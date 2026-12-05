@@ -6,7 +6,7 @@ on:
       version:
         description: "发布版本号（例如 1.0.0、1.0.1，会自动同步写入 Info.plist）"
         required: true
-        default: "1.0.0"
+        default: "1.0.1"
       release_notes:
         description: "版本更新说明（显示在 SideStore 订阅源中）"
         required: false
@@ -16,7 +16,7 @@ jobs:
   build-and-publish:
     # 仅在维护者仓库运行：Fork 后没有 OTA 服务器的 Secrets，
     # 该 job 会自动跳过，避免误报失败。
-    if: github.repository == 'ppw-stack/manga-reader'
+    if: github.repository == 'ppw-stack/taka'
     runs-on: macos-latest
     environment: deploy
     steps:
