@@ -25,7 +25,7 @@
 | `SERVER_HOST` | 公网服务器 IP 或域名 | `<your-server-ip-or-domain>` |
 | `SERVER_PORT` | SSH 端口 | `22` |
 | `SERVER_USER` | 最小权限部署用户名 | `<deploy-user>` |
-| `SERVER_SSH_KEY` | 专用部署私钥全文 | 在本机执行 `cat ~/.ssh/<your-<deploy-user>-key>` 复制全部内容 |
+| `SERVER_SSH_KEY` | 专用部署私钥全文 | 在本机执行 `cat ~/.ssh/<your-ota-deploy-key>` 复制全部内容 |
 | `SERVER_TARGET_DIR` | 服务器随机隔离目录绝对路径 | 查看本机 `.env.ota` 中的 `SERVER_TARGET_DIR` |
 | `OTA_BASE_URL` | 公网 HTTPS 访问基础路径 | 查看本机 `.env.ota` 中的 `OTA_BASE_URL` |
 

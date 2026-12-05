@@ -14,6 +14,9 @@ on:
 
 jobs:
   build-and-publish:
+    # 仅在维护者仓库运行：Fork 后没有 OTA 服务器的 Secrets，
+    # 该 job 会自动跳过，避免误报失败。
+    if: github.repository == 'ppw-stack/stitch-ios-manga-reader-library'
     runs-on: macos-latest
     environment: deploy
     steps:

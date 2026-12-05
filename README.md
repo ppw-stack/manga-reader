@@ -37,7 +37,13 @@ open MangaReader.xcodeproj
 
 - App 默认不向任何服务器上传数据；"一键上报诊断日志"必须由用户显式填写上报地址与上传 Token 后才会触发。
 - 日志在打包前会经过 `LogRedactor` 脱敏（隐藏密码、Token、Cookie 等），但设备型号、系统版本与滚动日志仍可能包含本地网络信息，分享前请自行确认。
-- 仓库不包含任何真实服务器地址、域名或凭据，`.env.ota.example` 仅提供占位符模板。OTA 部署请参考 [docs/ios-<deploy-user>.md](docs/ios-<deploy-user>.md)。
+- 仓库不包含任何真实服务器地址、域名或凭据，`.env.ota.example` 仅提供占位符模板。OTA 部署请参考 [docs/ios-ota-deploy.md](docs/ios-ota-deploy.md)。
+
+## OTA 发布（仅维护者）
+
+`.github/workflows/release-ios-ota.yml` 通过 `workflow_dispatch` 手动触发，构建未签名 IPA 并推送到 OTA 服务器。它依赖上游仓库 `deploy` environment 中的 6 个 Secrets（`SERVER_HOST` / `SERVER_PORT` / `SERVER_USER` / `SERVER_SSH_KEY` / `SERVER_TARGET_DIR` / `OTA_BASE_URL`）。
+
+该 job 已加 `if: github.repository == 'ppw-stack/stitch-ios-manga-reader-library'`，**Fork 仓库中会直接跳过**，不会因缺少 Secrets 而失败。自行部署请参考 [docs/ios-ota-deploy.md](docs/ios-ota-deploy.md) 并配置自己的 Secrets。
 
 ## 研发里程碑状态
 
@@ -50,3 +56,9 @@ open MangaReader.xcodeproj
 - 项目源代码采用 **Apache License 2.0**，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 - 第三方依赖、UnRAR 许可以及 Core ML 模型权重授权见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 注意：MangaJaNai（CC BY-NC 4.0）、IllustrationJaNai（CC BY-NC-SA 4.0）、Waifu2x（MIT）等模型权重**不适用** Apache-2.0，且前两者禁止商业使用，请勿直接商用。
+
+## 贡献与安全
+
+- 贡献流程与代码规范：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 社区行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- 安全漏洞披露：[SECURITY.md](SECURITY.md)（请勿公开提交漏洞细节）
