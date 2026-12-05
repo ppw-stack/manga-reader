@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import MangaReaderCore
 
@@ -186,5 +187,339 @@ final class MetadataScraperTests: XCTestCase {
         XCTAssertEqual(list[0].isOngoing, true)
         XCTAssertEqual(list[0].tags, ["科幻", "Mystery", "2020年"])
         XCTAssertEqual(list[0].coverURL, "https://uploads.mangadex.org/covers/e660da42-375c-4fca-80f1-1afbe5342b8f/cover1.jpg.512.jpg")
+    }
+
+    func testProviderSearchesRespectIndependentMinimumHostIntervals() async throws {
+        let clock = MetadataTestClock()
+        let configuration = MetadataRateLimiterConfiguration(
+            minimumRequestIntervalsByHost: [
+                "api.bgm.tv": 2,
+                "api.mangadex.org": 3,
+                "graphql.anilist.co": 4
+            ],
+            defaultMinimumRequestInterval: 0,
+            maximumConcurrentRequestsPerHost: 2,
+            maximumRetryCount: 0
+        )
+        let limiter = MetadataAPIRateLimiter(
+            configuration: configuration,
+            clock: clock.rateLimiterClock,
+            jitter: { 0.5 }
+        )
+        MockMetadataURLProtocol.setHandler { request in
+            metadataResponse(request, body: metadataSuccessData(for: request))
+        }
+        let session = MockMetadataURLProtocol.makeSession()
+        defer {
+            session.invalidateAndCancel()
+            MockMetadataURLProtocol.reset()
+        }
+        let service = MetadataScraperService(session: session, rateLimiter: limiter)
+
+        _ = try await service.search(query: "Berserk", provider: .bangumi)
+        _ = try await service.search(query: "Berserk", provider: .bangumi)
+        _ = try await service.search(query: "Berserk", provider: .mangadex)
+        _ = try await service.search(query: "Berserk", provider: .mangadex)
+        _ = try await service.search(query: "Berserk", provider: .anilist)
+        _ = try await service.search(query: "Berserk", provider: .anilist)
+
+        XCTAssertEqual(clock.sleepDurations, [2, 3, 4])
+        XCTAssertEqual(
+            MockMetadataURLProtocol.requests.compactMap { $0.url?.host },
+            [
+                "api.bgm.tv", "api.bgm.tv",
+                "api.mangadex.org", "api.mangadex.org",
+                "graphql.anilist.co", "graphql.anilist.co"
+            ]
+        )
+    }
+
+    func test429UsesCappedExponentialBackoffAndStopsAtRetryLimit() async throws {
+        let clock = MetadataTestClock()
+        let configuration = MetadataRateLimiterConfiguration(
+            minimumRequestIntervalsByHost: [:],
+            defaultMinimumRequestInterval: 0,
+            maximumConcurrentRequestsPerHost: 2,
+            maximumRetryCount: 2,
+            initialRetryBackoff: 2,
+            maximumRetryBackoff: 3
+        )
+        let limiter = MetadataAPIRateLimiter(
+            configuration: configuration,
+            clock: clock.rateLimiterClock,
+            jitter: { 0.5 }
+        )
+        MockMetadataURLProtocol.setHandler { request in
+            metadataResponse(request, statusCode: 429, body: Data("rate limited".utf8))
+        }
+        let session = MockMetadataURLProtocol.makeSession()
+        defer {
+            session.invalidateAndCancel()
+            MockMetadataURLProtocol.reset()
+        }
+        let service = MetadataScraperService(session: session, rateLimiter: limiter)
+
+        // 保留 MangaDex 原有行为：最终 429 返回空候选，而不是抛出解析错误。
+        let results = try await service.search(query: "Berserk", provider: .mangadex)
+
+        XCTAssertTrue(results.isEmpty)
+        XCTAssertEqual(MockMetadataURLProtocol.requestCount, 3)
+        XCTAssertEqual(clock.sleepDurations, [2, 3])
+    }
+
+    func test429HonorsRetryAfterBeforeSuccessfulRetry() async throws {
+        let clock = MetadataTestClock()
+        let configuration = MetadataRateLimiterConfiguration(
+            minimumRequestIntervalsByHost: [:],
+            defaultMinimumRequestInterval: 0,
+            maximumConcurrentRequestsPerHost: 2,
+            maximumRetryCount: 1
+        )
+        let limiter = MetadataAPIRateLimiter(
+            configuration: configuration,
+            clock: clock.rateLimiterClock,
+            jitter: { 0.5 }
+        )
+        MockMetadataURLProtocol.setHandler { request in
+            if MockMetadataURLProtocol.requestCount == 1 {
+                return metadataResponse(
+                    request,
+                    statusCode: 429,
+                    headerFields: ["Retry-After": "2.5"],
+                    body: Data("rate limited".utf8)
+                )
+            }
+            return metadataResponse(request, body: metadataSuccessData(for: request))
+        }
+        let session = MockMetadataURLProtocol.makeSession()
+        defer {
+            session.invalidateAndCancel()
+            MockMetadataURLProtocol.reset()
+        }
+        let service = MetadataScraperService(session: session, rateLimiter: limiter)
+
+        let results = try await service.search(query: "Berserk", provider: .anilist)
+
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(MockMetadataURLProtocol.requestCount, 2)
+        XCTAssertEqual(clock.sleepDurations, [2.5])
+    }
+
+    func testConcurrentRequestsDoNotExceedHostLimit() async throws {
+        let clock = MetadataTestClock()
+        let configuration = MetadataRateLimiterConfiguration(
+            minimumRequestIntervalsByHost: [:],
+            defaultMinimumRequestInterval: 0,
+            maximumConcurrentRequestsPerHost: 2,
+            maximumRetryCount: 0
+        )
+        let limiter = MetadataAPIRateLimiter(configuration: configuration, clock: clock.rateLimiterClock)
+        let firstTwoStarted = DispatchSemaphore(value: 0)
+        let finishFirstTwo = DispatchSemaphore(value: 0)
+        MockMetadataURLProtocol.setHandler { request in
+            if MockMetadataURLProtocol.requestCount <= 2 {
+                firstTwoStarted.signal()
+                _ = finishFirstTwo.wait(timeout: .now() + 2)
+            }
+            return metadataResponse(request)
+        }
+        let session = MockMetadataURLProtocol.makeSession()
+        defer {
+            for _ in 0..<4 { finishFirstTwo.signal() }
+            session.invalidateAndCancel()
+            MockMetadataURLProtocol.reset()
+        }
+        let request = URLRequest(url: URL(string: "https://api.mangadex.org/manga")!)
+        let tasks = (0..<4).map { _ in
+            Task { try await limiter.data(for: request, using: session) }
+        }
+
+        XCTAssertEqual(firstTwoStarted.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(firstTwoStarted.wait(timeout: .now() + 2), .success)
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertEqual(MockMetadataURLProtocol.requestCount, 2)
+
+        finishFirstTwo.signal()
+        finishFirstTwo.signal()
+        for task in tasks {
+            _ = try await task.value
+        }
+        XCTAssertEqual(MockMetadataURLProtocol.requestCount, 4)
+    }
+
+    func testCancellationWhileWaitingForConcurrencyPermit() async throws {
+        let clock = MetadataTestClock()
+        let configuration = MetadataRateLimiterConfiguration(
+            minimumRequestIntervalsByHost: [:],
+            defaultMinimumRequestInterval: 0,
+            maximumConcurrentRequestsPerHost: 1,
+            maximumRetryCount: 0
+        )
+        let limiter = MetadataAPIRateLimiter(configuration: configuration, clock: clock.rateLimiterClock)
+        let firstRequestStarted = DispatchSemaphore(value: 0)
+        let finishFirstRequest = DispatchSemaphore(value: 0)
+        MockMetadataURLProtocol.setHandler { request in
+            firstRequestStarted.signal()
+            _ = finishFirstRequest.wait(timeout: .now() + 2)
+            return metadataResponse(request)
+        }
+        let session = MockMetadataURLProtocol.makeSession()
+        defer {
+            finishFirstRequest.signal()
+            session.invalidateAndCancel()
+            MockMetadataURLProtocol.reset()
+        }
+        let request = URLRequest(url: URL(string: "https://api.mangadex.org/manga")!)
+        let firstTask = Task { try await limiter.data(for: request, using: session) }
+        XCTAssertEqual(firstRequestStarted.wait(timeout: .now() + 2), .success)
+
+        let waitingTask = Task { try await limiter.data(for: request, using: session) }
+        for _ in 0..<5 { await Task.yield() }
+        waitingTask.cancel()
+
+        do {
+            _ = try await waitingTask.value
+            XCTFail("Expected cancellation while waiting for a concurrency permit")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertEqual(MockMetadataURLProtocol.requestCount, 1)
+
+        finishFirstRequest.signal()
+        _ = try await firstTask.value
+    }
+}
+
+private final class MetadataTestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var currentTime: TimeInterval = 0
+    private var recordedSleeps: [TimeInterval] = []
+
+    var rateLimiterClock: MetadataRateLimiterClock {
+        MetadataRateLimiterClock(
+            now: { self.now() },
+            sleep: { seconds in try await self.sleep(seconds) }
+        )
+    }
+
+    var sleepDurations: [TimeInterval] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedSleeps
+    }
+
+    func now() -> TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        return currentTime
+    }
+
+    private func sleep(_ seconds: TimeInterval) async throws {
+        try Task.checkCancellation()
+        recordSleep(seconds)
+        try Task.checkCancellation()
+    }
+
+    private func recordSleep(_ seconds: TimeInterval) {
+        lock.lock()
+        recordedSleeps.append(seconds)
+        currentTime += seconds
+        lock.unlock()
+    }
+}
+
+private final class MockMetadataURLProtocol: URLProtocol {
+    typealias Handler = (URLRequest) throws -> (HTTPURLResponse, Data)
+
+    nonisolated(unsafe) private static var storedHandler: Handler?
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var storedRequests: [URLRequest] = []
+
+    static var requestCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedRequests.count
+    }
+
+    static var requests: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedRequests
+    }
+
+    static func setHandler(_ handler: @escaping Handler) {
+        lock.lock()
+        storedHandler = handler
+        storedRequests = []
+        lock.unlock()
+    }
+
+    static func reset() {
+        lock.lock()
+        storedHandler = nil
+        storedRequests = []
+        lock.unlock()
+    }
+
+    static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockMetadataURLProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.lock()
+        Self.storedRequests.append(request)
+        let handler = Self.storedHandler
+        Self.lock.unlock()
+
+        // URLSession 可能串行调用 startLoading；独立执行才能真实覆盖并发许可。
+        DispatchQueue.global().async {
+            guard let handler else {
+                self.client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            do {
+                let (response, data) = try handler(self.request)
+                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                self.client?.urlProtocol(self, didLoad: data)
+                self.client?.urlProtocolDidFinishLoading(self)
+            } catch {
+                self.client?.urlProtocol(self, didFailWithError: error)
+            }
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private func metadataResponse(
+    _ request: URLRequest,
+    statusCode: Int = 200,
+    headerFields: [String: String]? = nil,
+    body: Data = Data()
+) -> (HTTPURLResponse, Data) {
+    let response = HTTPURLResponse(
+        url: request.url!,
+        statusCode: statusCode,
+        httpVersion: nil,
+        headerFields: headerFields
+    )!
+    return (response, body)
+}
+
+private func metadataSuccessData(for request: URLRequest) -> Data {
+    switch request.url?.host {
+    case "api.bgm.tv":
+        return Data(#"{"data":[{"id":1,"name":"Berserk"}]}"#.utf8)
+    case "api.mangadex.org":
+        return Data(#"{"data":[{"id":"mdx-1","attributes":{"title":{"en":"Berserk"}}}]}"#.utf8)
+    case "graphql.anilist.co":
+        return Data(#"{"data":{"Page":{"media":[{"id":1,"title":{"english":"Berserk"}}]}}}"#.utf8)
+    default:
+        return Data()
     }
 }

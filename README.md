@@ -1,4 +1,8 @@
-# MangaReader (iOS / iPadOS)
+<p align="center">
+  <img src="docs/assets/taka-readme-hero.png" width="1200" alt="Taka 折纸鹰品牌横幅">
+</p>
+
+# Taka
 
 [![Release](https://img.shields.io/github/v/release/ppw-stack/manga-reader?display_name=tag)](https://github.com/ppw-stack/manga-reader/releases)
 [![CI](https://github.com/ppw-stack/manga-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/ppw-stack/manga-reader/actions/workflows/ci.yml)
@@ -6,11 +10,21 @@
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-orange)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
-面向本地收藏与 NAS / 私有云用户的画质优先、零打扰专业漫画阅读器。
+**画质优先、零打扰的 iOS / iPadOS 本地与私有云漫画阅读器**
+
+*Sharp, zero-distraction manga reader for your local & NAS library.*
 
 - **产品形态**：本地 / NAS / 私有云与网盘专业漫画阅读器（完全免费、无内购、无广告、无账号体系、零云端 API 持续成本）
 - **目标平台**：iOS 17.0+ / iPadOS 17.0+
 - **核心技术栈**：Swift 5.9+ · SwiftUI + `@Observable` + SwiftData + ImageIO + Core ML + VisionKit + Network.framework
+
+## 三套应用图标
+
+| Ink · 墨黑经典（默认） | Paper · 和纸浅白 | Sapphire · 深海玻璃蓝 |
+| :---: | :---: | :---: |
+| <img src="MangaReader/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="128" alt="Taka Ink 墨黑经典图标"> | <img src="MangaReader/Resources/Assets.xcassets/AppIconPaper.appiconset/AppIconPaper.png" width="128" alt="Taka Paper 和纸浅白图标"> | <img src="MangaReader/Resources/Assets.xcassets/AppIconSapphire.appiconset/AppIconSapphire.png" width="128" alt="Taka Sapphire 深海玻璃蓝图标"> |
+
+可在 **设置 → 应用图标** 中切换 Ink / Paper / Sapphire。
 
 ## 核心功能
 
@@ -18,7 +32,20 @@
 - **私有云与网盘直连**：支持 SMB（`AMSMB2`）、WebDAV（`PROPFIND` + `Range`）、Komga（OPDS / OPDS-PSE）、Kavita（`KavitaClient`）、iCloud Drive 与光鸭网盘（`GuangYaPanClient`）；内置局域网 Wi-Fi 网页传书（`NWListener`）、远程目录树浏览器与离网缓存降级浏览。
 - **沉浸阅读器与 v1.2/v1.3 交互**：浅色主界面 + 深色 OLED 阅读器 HUD 互斥状态机；支持单页（RTL/LTR）、iPad 横屏跨页双页（封面偏移校正 + 宽图自动独占）、条漫瀑布流（`2048px` 安全切片防 Metal 纹理上限）、竖屏宽图自动拆页、拟真卷页动画（Page Curl）、手势优先级仲裁、RTL 反向进度条离轨精调与撤销锚点、阻尼拉动跨卷续读、自动去白边、四维动态预加载（`DynamicPreloadPolicy`），以及外接键盘与蓝牙手柄（`GCController`）映射（严格遵守 App Store Guideline 2.5.9）。
 - **端侧 Core ML 超分画质增强**：内置 6 款 FP16 小瓦片生产预设（4 款黑白漫画 + 2 款彩色插画/条漫），支持黑白/彩色自动双路由、离线批量超分、保网点 `1×` / `2×` 超分与长按原图对比，提供国内镜像与 Hugging Face 官方源下载并展示各模型许可证。
-- **元数据、进度追踪与隐私安全**：无 `ComicInfo.xml` 时支持多源元数据刮削（Bangumi / AniList）、Bangumi / AniList 阅读进度追踪（防倒退 + 无痕/隐私强隔离）、智能合集与纯本地阅读统计（含活跃热力图）、VisionKit Live Text 实况文本、Face ID 隐私书架、多任务后台防窥模糊，所有密码与 Token 均通过 Keychain 加密存储。
+- **元数据、进度追踪与隐私安全**：无 `ComicInfo.xml` 时支持多源元数据刮削（Bangumi / MangaDex / AniList）、Bangumi / AniList 阅读进度追踪（防倒退 + 无痕/隐私强隔离）、智能合集与纯本地阅读统计（含活跃热力图）、VisionKit Live Text 实况文本、Face ID 隐私书架、多任务后台防窥模糊，所有密码与 Token 均通过 Keychain 加密存储。
+
+## 架构概览
+
+```mermaid
+flowchart TB
+    UI["SwiftUI + @Observable<br/>书架 · 详情 · 阅读器 · 远程书库 · 设置"]
+    Core["MangaReaderCore<br/>Models + Services"]
+    UI --> Core
+    Core --> Local["本地书库<br/>ZIP / CBZ · RAR / CBR · PDF"]
+    Core --> Remote["NAS / 私有云 / 网盘<br/>SMB · WebDAV · Komga · Kavita<br/>iCloud Drive · 光鸭网盘"]
+    Core --> Imaging["阅读与画质<br/>ImageIO · Core ML · VisionKit"]
+    Core --> Storage["本地持久化与安全<br/>SwiftData · 文件系统 · Keychain"]
+```
 
 ## 界面预览
 
@@ -63,6 +90,10 @@ open MangaReader.xcodeproj
 仓库不包含任何 Apple Developer Team ID。首次构建请在 Xcode 的 **Signing & Capabilities** 中选择你自己的 Team；命令行构建可通过构建设置传入，例如 `xcodebuild ... DEVELOPMENT_TEAM=你的TeamID`。
 
 如不希望沿用 `com.ppwstack.mangareader` 这个 Bundle ID，请同步修改 `project.yml` 的 `options.bundleIdPrefix` / `PRODUCT_BUNDLE_IDENTIFIER`、`MangaReader/Resources/Info.plist` 中的 URL Scheme，以及 `scripts/build-unsigned-ipa.sh` 里的 `BUNDLE_ID`。注意：更换 Bundle ID 会被系统视为新 App，无法覆盖升级已有安装。
+
+### 品牌命名与旧版兼容
+
+Taka 是对外品牌名；为保持工程引用与旧版数据兼容，GitHub 仓库 slug `ppw-stack/manga-reader`、Swift 包 `MangaReaderCore`、Xcode Target / Scheme `MangaReader`、默认 Bundle ID `com.ppwstack.mangareader` 及既有 `mangareader` URL Scheme 均保持不变。历史 `UserDefaults` / `Keychain` 标识也继续沿用，不随品牌更名迁移。
 
 ## 隐私与诊断日志
 

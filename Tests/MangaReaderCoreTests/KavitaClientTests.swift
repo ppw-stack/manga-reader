@@ -125,4 +125,61 @@ final class KavitaClientTests: XCTestCase {
         XCTAssertNil(sortedSentinels[0].sortedChapters.first?.validChapterNumber)
         XCTAssertEqual(sortedSentinels[0].validVolumeNumber, 1)
     }
+
+    func testAPIKeyAuthenticationUsesTakaPluginName() async throws {
+        MockKavitaAuthURLProtocol.handler = { request in
+            let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
+            XCTAssertEqual(components?.path, "/api/Plugin/authenticate")
+            XCTAssertEqual(
+                components?.queryItems?.first(where: { $0.name == "pluginName" })?.value,
+                "Taka"
+            )
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-api-key"), "secret")
+
+            let response = HTTPURLResponse(
+                url: try XCTUnwrap(request.url),
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            let data = Data(#"{"token":"jwt-token","refreshToken":"refresh-token","username":"reader"}"#.utf8)
+            return (response, data)
+        }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockKavitaAuthURLProtocol.self]
+        let client = KavitaClient(session: URLSession(configuration: configuration))
+        let credential = try await client.authenticateWithAPIKey(
+            serverURL: "https://kavita.example.com",
+            apiKey: "secret"
+        )
+
+        XCTAssertEqual(credential.jwtToken, "jwt-token")
+        XCTAssertEqual(credential.refreshToken, "refresh-token")
+        XCTAssertEqual(credential.username, "reader")
+    }
+}
+
+private final class MockKavitaAuthURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
 }

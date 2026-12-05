@@ -166,7 +166,7 @@ final class Phase2ServicesTests: XCTestCase {
         let indexURL = URL(string: "http://127.0.0.1:\(boundPort)/")!
         let (htmlData, htmlResp) = try await URLSession.shared.data(from: indexURL)
         XCTAssertEqual((htmlResp as? HTTPURLResponse)?.statusCode, 200)
-        XCTAssertTrue(String(decoding: htmlData, as: UTF8.self).contains("MangaReader Wi-Fi 传书"))
+        XCTAssertTrue(String(decoding: htmlData, as: UTF8.self).contains("Taka Wi-Fi 传书"))
 
         // 2. POST /upload?filename=sample.cbz 写入本地目录
         let payload = Data("PK\u{03}\u{04}mock-cbz-bytes".utf8)

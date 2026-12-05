@@ -7,7 +7,7 @@ cd "${ROOT_DIR}"
 VERSION="${1:-}"
 BUILD_NUMBER="${2:-${GITHUB_RUN_NUMBER:-$(date +%Y%m%d%H%M)}}"
 OTA_BASE_URL="${OTA_BASE_URL:-}"
-RELEASE_NOTES="${RELEASE_NOTES:-MangaReader ${VERSION} 构建版本}"
+RELEASE_NOTES="${RELEASE_NOTES:-Taka ${VERSION} 构建版本}"
 OUTPUT_DIR="${OUTPUT_DIR:-${ROOT_DIR}/dist-ota}"
 
 if [[ -z "${VERSION}" ]]; then
@@ -23,7 +23,7 @@ fi
 OTA_BASE_URL="${OTA_BASE_URL%/}"
 APP_NAME="MangaReader"
 BUNDLE_ID="com.ppwstack.mangareader"
-DEVELOPER_NAME="${DEVELOPER_NAME:-MangaReader}"
+DEVELOPER_NAME="${DEVELOPER_NAME:-Taka}"
 IPA_NAME="${APP_NAME}-${VERSION}.ipa"
 DERIVED_DATA_DIR="${OUTPUT_DIR}/DerivedData"
 STAGE_DIR="$(mktemp -d)"
@@ -86,18 +86,18 @@ ipa_size_int = int(ipa_size)
 download_url = f"{base_url}/{ipa_name}"
 
 source = {
-    "name": "MangaReader 私有测试源",
+    "name": "Taka 私有测试源",
     "identifier": f"{bundle_id}.source",
     "sourceURL": f"{base_url}/source.json",
     "apps": [
         {
-            "name": "MangaReader",
+            "name": "Taka",
             "bundleIdentifier": bundle_id,
             "developerName": developer_name,
             "subtitle": "个人漫画阅读器",
             "localizedDescription": notes,
             "iconURL": f"{base_url}/icon.png",
-            "tintColor": "#E85D04",
+            "tintColor": "#0A84FF",
             "version": version,
             "buildVersion": build_number,
             "versionDate": today,

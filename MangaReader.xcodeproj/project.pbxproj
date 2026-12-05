@@ -38,6 +38,7 @@
 		797B93C57937E2C7361475AA /* ReadingStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53FA3DBA9E013197B61C4889 /* ReadingStatsView.swift */; };
 		799D290F3CA52D62C322F7CA /* StorageManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72834489D60160B3E6454074 /* StorageManager.swift */; };
 		7A2CD3A481EE4CCE65E23E0D /* GuangYaPanAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FB62128224FB943861CDF2F /* GuangYaPanAuthService.swift */; };
+		7C455950DA176BF858D9327D /* ModelContainerFailureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 494B9A70C31E3C62119DE71A /* ModelContainerFailureView.swift */; };
 		811B410A0C7357AEAD9BAAB1 /* ReadingStatsAggregator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4742F767B48EDE19C139A767 /* ReadingStatsAggregator.swift */; };
 		82DA04DF12AD73DD605548D8 /* RemoteLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B4C487CB607A258CFD333E0 /* RemoteLibraryView.swift */; };
 		8416A0B2FC9A218A3614CD66 /* DiagnosticLogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 837DAC5A1AC318640DDA6E5E /* DiagnosticLogsView.swift */; };
@@ -63,6 +64,7 @@
 		BB6191D87762778A484753B9 /* ZipArchiveWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1112B7C1C097673000C19DF8 /* ZipArchiveWriter.swift */; };
 		BCE379D4A527FEE787E9B023 /* TrackingSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F70978FDB116EA3B6447CBB /* TrackingSettingsView.swift */; };
 		BEA67463352E0BC0E91D1FE2 /* GlobalToastBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49FE5C8FD3D199D32ABCD973 /* GlobalToastBanner.swift */; };
+		BF041CE2FF9026DC7882C791 /* AppIconPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC41337B126B093CACE06EF1 /* AppIconPickerView.swift */; };
 		C0BA36558ED264A139AEEFEA /* ModelDownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9B018287278EB6BD8DC5014 /* ModelDownloadManager.swift */; };
 		C3ED3A6B06910486F02AC631 /* ArchiveFormatSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1AD9CF991D96B137D09992 /* ArchiveFormatSniffer.swift */; };
 		C8028D6DE5705354A8B9D6E0 /* OfflineSuperResolutionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEE2B7CF7D7E52C32E0DB33 /* OfflineSuperResolutionService.swift */; };
@@ -75,6 +77,7 @@
 		E00C388398222C8231BB49B0 /* SMBClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72D57525628A64334C57A838 /* SMBClient.swift */; };
 		E18AA8B1DD1AA26B7B07AB3E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 958D06582CFEB29E1B0CD5C7 /* PrivacyInfo.xcprivacy */; };
 		E25F7E031CA86C5FBD3C8642 /* CrossVolumePullIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A19AD74C4E4A0A4E5EC5BB3 /* CrossVolumePullIndicator.swift */; };
+		E33F7E916B2BC9B2F6E8C854 /* MetadataAPIRateLimiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 275503969FEE26C3CF9D553C /* MetadataAPIRateLimiter.swift */; };
 		E3C6D22FF01798E0C32BAE8E /* MangaTitleCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37878DBD2D8EC96D206B8F32 /* MangaTitleCleaner.swift */; };
 		EDB62168C11CA69B5D3F220C /* DiagnosticLogService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D11FF3E4E83DD5AD407353 /* DiagnosticLogService.swift */; };
 		F058BAB54F660D23FFB3C4EB /* KavitaClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF1907857CB93150FA52D7F /* KavitaClient.swift */; };
@@ -125,6 +128,7 @@
 		1830162AF984FB9F4CFCA170 /* ComicVolume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicVolume.swift; sourceTree = "<group>"; };
 		1EF1907857CB93150FA52D7F /* KavitaClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KavitaClient.swift; sourceTree = "<group>"; };
 		274C7D19427BF12AFEBE53EA /* TrackingBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingBinding.swift; sourceTree = "<group>"; };
+		275503969FEE26C3CF9D553C /* MetadataAPIRateLimiter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataAPIRateLimiter.swift; sourceTree = "<group>"; };
 		28CBC13810F70ED5329B2725 /* PDFArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFArchiveReader.swift; sourceTree = "<group>"; };
 		2CCED9B3D3EC79C2D48889B9 /* ThemeTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeTokens.swift; sourceTree = "<group>"; };
 		2D8AA7AEEC337DE6C61772F4 /* ComicImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicImporter.swift; sourceTree = "<group>"; };
@@ -139,6 +143,7 @@
 		407476D517EF4BE28AA45BCE /* LiveTextImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTextImageView.swift; sourceTree = "<group>"; };
 		4334FBD63F1F5DB98EDA2215 /* ReaderPageCurlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderPageCurlView.swift; sourceTree = "<group>"; };
 		4742F767B48EDE19C139A767 /* ReadingStatsAggregator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingStatsAggregator.swift; sourceTree = "<group>"; };
+		494B9A70C31E3C62119DE71A /* ModelContainerFailureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelContainerFailureView.swift; sourceTree = "<group>"; };
 		49B7A2D1B1F070413E4A04EA /* RemoteLibraryScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteLibraryScanner.swift; sourceTree = "<group>"; };
 		49FE5C8FD3D199D32ABCD973 /* GlobalToastBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalToastBanner.swift; sourceTree = "<group>"; };
 		4BC53565B73C2F7B9B7A590C /* ZipArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZipArchiveReader.swift; sourceTree = "<group>"; };
@@ -173,6 +178,7 @@
 		A9DA743805A01C2891D1CAB0 /* SampleLibrarySeeder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLibrarySeeder.swift; sourceTree = "<group>"; };
 		ACBBFBBA6A246986924B8989 /* RarArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RarArchiveReader.swift; sourceTree = "<group>"; };
 		B592002545E516908F196AA7 /* RemoteZipArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteZipArchiveReader.swift; sourceTree = "<group>"; };
+		BC41337B126B093CACE06EF1 /* AppIconPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPickerView.swift; sourceTree = "<group>"; };
 		BEB350BA6AC0A68E939B23C8 /* GuangYaPanLoginSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuangYaPanLoginSheet.swift; sourceTree = "<group>"; };
 		C566248BC1247A71364885E5 /* ReaderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettings.swift; sourceTree = "<group>"; };
 		C62882453C6E69CA252A8EBA /* WebtoonTileSlicer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebtoonTileSlicer.swift; sourceTree = "<group>"; };
@@ -302,6 +308,7 @@
 			children = (
 				C786B6A3E957289A58D6BA6D /* MainTabView.swift */,
 				16AF7D557EE68D9371DE4977 /* MangaReaderApp.swift */,
+				494B9A70C31E3C62119DE71A /* ModelContainerFailureView.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -370,6 +377,7 @@
 		A875CFED2ED315A05BC75390 /* Settings */ = {
 			isa = PBXGroup;
 			children = (
+				BC41337B126B093CACE06EF1 /* AppIconPickerView.swift */,
 				837DAC5A1AC318640DDA6E5E /* DiagnosticLogsView.swift */,
 				53FA3DBA9E013197B61C4889 /* ReadingStatsView.swift */,
 				CE3A98D271A9255CAF335033 /* SettingsView.swift */,
@@ -443,6 +451,7 @@
 			children = (
 				0276351C8A2E840A5E312DB5 /* ComicInfoParser.swift */,
 				37878DBD2D8EC96D206B8F32 /* MangaTitleCleaner.swift */,
+				275503969FEE26C3CF9D553C /* MetadataAPIRateLimiter.swift */,
 				FF50FA85B0E00D631A0F5F62 /* MetadataScraperService.swift */,
 			);
 			path = MetadataParser;
@@ -605,6 +614,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BF041CE2FF9026DC7882C791 /* AppIconPickerView.swift in Sources */,
 				F73B04400F8979C6AD3AF38D /* AppLogger.swift in Sources */,
 				C3ED3A6B06910486F02AC631 /* ArchiveFormatSniffer.swift in Sources */,
 				FC212A31519FD9AAC2771326 /* BiometricAuthService.swift in Sources */,
@@ -634,8 +644,10 @@
 				8B66D5858678BE4226F17D9A /* MainTabView.swift in Sources */,
 				2A4E0E3EC3E4348E4EAC1310 /* MangaReaderApp.swift in Sources */,
 				E3C6D22FF01798E0C32BAE8E /* MangaTitleCleaner.swift in Sources */,
+				E33F7E916B2BC9B2F6E8C854 /* MetadataAPIRateLimiter.swift in Sources */,
 				AC7D9996C588374BF5C93E2A /* MetadataMatchSheet.swift in Sources */,
 				D5950D5C38A4CE0E04CF49C8 /* MetadataScraperService.swift in Sources */,
+				7C455950DA176BF858D9327D /* ModelContainerFailureView.swift in Sources */,
 				C0BA36558ED264A139AEEFEA /* ModelDownloadManager.swift in Sources */,
 				52482289655996B448E6CF2D /* OPDSClient.swift in Sources */,
 				C8028D6DE5705354A8B9D6E0 /* OfflineSuperResolutionService.swift in Sources */,
@@ -796,7 +808,9 @@
 		6051A8AE9324BE81A7721587 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconPaper AppIconSapphire";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
@@ -816,7 +830,9 @@
 		A1A3FF05480B914497B93F7B /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconPaper AppIconSapphire";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;

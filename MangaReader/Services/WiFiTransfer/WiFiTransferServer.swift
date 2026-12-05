@@ -261,7 +261,7 @@ public final class WiFiTransferServer: @unchecked Sendable {
         """
         <!doctype html>
         <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>MangaReader Wi-Fi 传书</title>
+        <title>Taka Wi-Fi 传书</title>
         <style>body{font-family:-apple-system,sans-serif;background:#F2F2F7;color:#111827;margin:0;padding:32px 16px;display:flex;justify-content:center}
         .card{background:#fff;border:1px solid #E5E7EB;border-radius:16px;padding:24px;max-width:520px;width:100%}
         h1{font-size:20px;margin:0 0 8px}p{color:#6B7280;font-size:14px;margin:0 0 18px}
@@ -271,7 +271,7 @@ public final class WiFiTransferServer: @unchecked Sendable {
         .bar{height:6px;background:#E5E7EB;border-radius:999px;overflow:hidden;margin-top:12px}
         .fill{height:100%;width:0%;background:#007AFF;transition:width .1s}
         #log{margin-top:14px;font-size:13px;line-height:1.6;color:#374151}</style></head>
-        <body><div class="card"><h1>MangaReader Wi-Fi 传书</h1>
+        <body><div class="card"><h1>Taka Wi-Fi 传书</h1>
         <p>拖拽或选择多个 CBZ / CBR / ZIP / PDF 文件，流式高速写入设备书架（支持大体积单行本）。</p>
         <div class="drop" id="drop" onclick="document.getElementById('file').click()">点击选择或拖拽漫画文件到此处</div>
         <input id="file" type="file" multiple accept=".cbz,.cbr,.zip,.rar,.pdf" style="display:none" onchange="uploadFiles(this.files)" />

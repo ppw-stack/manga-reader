@@ -170,7 +170,9 @@ public final class DiagnosticLogService: @unchecked Sendable {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let filename = "MangaReader-Logs-\(formatter.string(from: Date())).zip"
+        // Parallel exports in the same second must not overwrite or delete each other.
+        let uniqueSuffix = UUID().uuidString.prefix(8)
+        let filename = "Taka-Logs-\(formatter.string(from: Date()))-\(uniqueSuffix).zip"
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
         try ZipArchiveWriter.writeStoreArchive(entries: entries, to: destination)
         return destination
@@ -248,7 +250,7 @@ public final class DiagnosticLogService: @unchecked Sendable {
         }()
 
         var lines: [String] = [
-            "=== MangaReader Diagnostic Snapshot ===",
+            "=== Taka Diagnostic Snapshot ===",
             "GeneratedAt: \(ISO8601DateFormatter().string(from: Date()))",
             "App: \(bundleID) v\(version) (\(build))",
             "DeviceModel: \(machine)",

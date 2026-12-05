@@ -422,7 +422,7 @@ public final class KavitaClient: @unchecked Sendable {
         }
         comps.queryItems = [
             URLQueryItem(name: "apiKey", value: trimmedKey),
-            URLQueryItem(name: "pluginName", value: "MangaReader")
+            URLQueryItem(name: "pluginName", value: "Taka")
         ]
         guard let url = comps.url else {
             throw KavitaError.invalidServerURL(serverURL)

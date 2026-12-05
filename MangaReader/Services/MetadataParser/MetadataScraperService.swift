@@ -535,8 +535,9 @@ public enum MangaDexMetadataParser {
 public final class MetadataScraperService: @unchecked Sendable {
     public static let shared = MetadataScraperService()
 
-    private static let userAgent = "MangaReader-iOS/1.0 (https://github.com/ppw-stack/manga-reader)"
+    private static let userAgent = "Taka-iOS/1.0 (https://github.com/ppw-stack/manga-reader)"
     private let session: URLSession
+    private let rateLimiter: MetadataAPIRateLimiter
 
     private static func makeDefaultSession() -> URLSession {
         let config = URLSessionConfiguration.default
@@ -548,6 +549,12 @@ public final class MetadataScraperService: @unchecked Sendable {
 
     public init(session: URLSession? = nil) {
         self.session = session ?? Self.makeDefaultSession()
+        self.rateLimiter = .shared
+    }
+
+    init(session: URLSession, rateLimiter: MetadataAPIRateLimiter) {
+        self.session = session
+        self.rateLimiter = rateLimiter
     }
 
     /// 搜索外部元数据候选列表（支持主标题 + 括号副标题自动降级，Bangumi 优先 + AniList 兜底）
@@ -658,7 +665,7 @@ public final class MetadataScraperService: @unchecked Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
 
         do {
-            let (data, resp) = try await session.data(for: req)
+            let (data, resp) = try await rateLimiter.data(for: req, using: session)
             let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
             let ms = Int(Date().timeIntervalSince(start) * 1000)
             guard (200...299).contains(status) else {
@@ -782,7 +789,7 @@ public final class MetadataScraperService: @unchecked Sendable {
             let v0Start = Date()
             AppLogger.info(.metadata, "bangumi v0 POST start keyword='\(keyword)'")
             do {
-                let (data, resp) = try await session.data(for: req)
+                let (data, resp) = try await rateLimiter.data(for: req, using: session)
                 let ms = Int(Date().timeIntervalSince(v0Start) * 1000)
                 if let http = resp as? HTTPURLResponse {
                     if (200...299).contains(http.statusCode) {
@@ -825,7 +832,7 @@ public final class MetadataScraperService: @unchecked Sendable {
             legacyReq.setValue("application/json", forHTTPHeaderField: "Accept")
             legacyReq.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
             do {
-                let (legacyData, legacyResp) = try await session.data(for: legacyReq)
+                let (legacyData, legacyResp) = try await rateLimiter.data(for: legacyReq, using: session)
                 let ms = Int(Date().timeIntervalSince(legacyStart) * 1000)
                 let status = (legacyResp as? HTTPURLResponse)?.statusCode ?? -1
                 if (200...299).contains(status) {
@@ -867,7 +874,7 @@ public final class MetadataScraperService: @unchecked Sendable {
         req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, resp) = try await session.data(for: req)
+            let (data, resp) = try await rateLimiter.data(for: req, using: session)
             let ms = Int(Date().timeIntervalSince(start) * 1000)
             let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
             guard (200...299).contains(status) else {
@@ -927,7 +934,7 @@ public final class MetadataScraperService: @unchecked Sendable {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         do {
-            let (data, resp) = try await session.data(for: req)
+            let (data, resp) = try await rateLimiter.data(for: req, using: session)
             let ms = Int(Date().timeIntervalSince(start) * 1000)
             let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
             guard (200...299).contains(status) else {
@@ -950,7 +957,7 @@ public final class MetadataScraperService: @unchecked Sendable {
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.assumesHTTP3Capable = false
         req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        guard let (data, resp) = try? await session.data(for: req),
+        guard let (data, resp) = try? await rateLimiter.data(for: req, using: session),
               let http = resp as? HTTPURLResponse,
               (200...299).contains(http.statusCode),
               let cg = ImageIODecoder.downsample(data: data, maxPixelSize: 800) else {

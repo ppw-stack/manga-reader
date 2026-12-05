@@ -1,4 +1,4 @@
-# MangaReader 远程 OTA 安装与发版指南
+# Taka 远程 OTA 安装与发版指南
 
 本指南基于 **自有公网服务器（Docker Caddy + HTTPS）+ GitHub Actions / Mac 本地脚本 + SideStore + LocalDevVPN**，实现免付费 Apple 开发者账号（$99/年）、脱离数据线随时远程装包与更新。
 
@@ -59,7 +59,7 @@
 ### 4.1 首次添加订阅源
 1. 保持 **LocalDevVPN 开启**，打开 **SideStore → Sources → 右上角 `+`**。
 2. 粘贴你的公网源地址 `https://<your-domain>/<random-path>/source.json`（见本机 `.env.ota`）并确认。
-3. 在源列表中点击 **MangaReader → Get** 完成安装；安装后即可关闭 LocalDevVPN。
+3. 在源列表中点击 **Taka → Get** 完成安装；安装后即可关闭 LocalDevVPN。
 
 ### 4.2 日常发版（二选一）
 

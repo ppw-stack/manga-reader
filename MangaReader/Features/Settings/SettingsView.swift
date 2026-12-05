@@ -130,6 +130,12 @@ struct SettingsView: View {
             // 4. 外观与关于
             Section("外观与关于") {
                 NavigationLink {
+                    AppIconPickerView()
+                } label: {
+                    Label("应用图标", systemImage: "square.grid.2x2")
+                }
+
+                NavigationLink {
                     DiagnosticLogsView()
                 } label: {
                     HStack {
@@ -166,6 +172,9 @@ struct SettingsView: View {
                 }
 
                 VStack(spacing: 4) {
+                    Text("Taka")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(ThemeTokens.textPrimary)
                     Text("纯粹离线 · 零追踪 · 零广告 · 免费纯净")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(ThemeTokens.textPrimary)

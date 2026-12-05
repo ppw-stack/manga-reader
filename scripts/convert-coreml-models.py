@@ -10,8 +10,8 @@ see THIRD_PARTY_NOTICES.md for full details):
     Source:  https://github.com/the-database/MangaJaNai
     License: CC BY-NC 4.0 (Non-Commercial; commercial use prohibited)
 - IllustrationJaNai V3:
-    Source:  https://openmodeldb.info/models/4x-IllustrationJaNai-V1-ESRGAN
-             (confirm V3-detail variant terms with upstream author before redistribution)
+    Source:  https://github.com/the-database/MangaJaNai/releases/tag/3.0.0
+             (official V3detail/V3denoise release containing the FDAT/DAT2/HAT weights)
     License: CC BY-NC-SA 4.0 (Non-Commercial ShareAlike; commercial use prohibited)
 - Waifu2x (Swin-UNet / CUNet via nunif):
     Source:  https://github.com/nagadomi/nunif

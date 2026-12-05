@@ -35,6 +35,24 @@ jobs:
       - name: Print Swift toolchain version
         run: swift --version
 
+      - name: Install asset and project generation tools
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          python3 -m venv .icon-venv
+          .icon-venv/bin/python -m pip install --disable-pip-version-check Pillow
+
+      - name: Verify generated Xcode project is in sync
+        run: |
+          xcodegen generate
+          git diff --exit-code -- MangaReader.xcodeproj/project.pbxproj MangaReader/Resources/Info.plist
+
+      - name: Verify Taka icon assets
+        run: |
+          python3 -m py_compile scripts/generate-app-icons.py
+          .icon-venv/bin/python scripts/generate-app-icons.py --check
+          grep -q 'ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES' project.yml
+          grep -q 'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIconPaper AppIconSapphire"' project.yml
+
       - name: Run MangaReaderCore unit tests
         run: swift test --parallel
 

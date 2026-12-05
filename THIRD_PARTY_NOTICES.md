@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-MangaReader 的**源代码**采用 [Apache License 2.0](LICENSE)。本文件列出随项目使用或分发的第三方组件及其许可证；这些组件**不受** Apache-2.0 覆盖。
+Taka 的**源代码**采用 [Apache License 2.0](LICENSE)。本文件列出随项目使用或分发的第三方组件及其许可证；这些组件**不受** Apache-2.0 覆盖。
 
 ---
 
@@ -41,7 +41,7 @@ UnRAR 许可证要求随分发保留以下段落：
 | 模型 | 上游 / 授权说明 |
 |---|---|
 | MangaJaNai V1 | https://github.com/the-database/MangaJaNai ；仓库 `LICENSE` 为 **CC BY-NC 4.0（非商业，无 SA）** |
-| IllustrationJaNai V3 | OpenModelDB 标注为 **CC BY-NC-SA 4.0（非商业）**：https://openmodeldb.info/models/4x-IllustrationJaNai-V1-ESRGAN （V3-detail 变体建议再向上游作者确认） |
+| IllustrationJaNai V3 | **CC BY-NC-SA 4.0（非商业，相同方式共享）**；V3detail / V3denoise 官方权重发布页：https://github.com/the-database/MangaJaNai/releases/tag/3.0.0 |
 | Waifu2x 系列 | https://github.com/nagadomi/nunif ；仓库与权重随附 **MIT**，商用前建议确认 |
 
 > 如果你要商用、或要重新分发模型权重，请先向上游确认授权，并保留署名。Hugging Face 模型仓库已更新为 `license: other` + 逐模型授权表 + `LICENSES/` 全文：https://huggingface.co/22ppw/manga-reader-coreml-models

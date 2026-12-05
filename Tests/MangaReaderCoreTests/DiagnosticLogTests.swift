@@ -72,6 +72,25 @@ final class DiagnosticLogTests: XCTestCase {
         XCTAssertEqual(service.totalLogSizeBytes(), 0)
     }
 
+    func testDiagnosticExportFilenamesAreUnique() throws {
+        let logger = AppLogger(logsDirectory: tempDir)
+        let service = DiagnosticLogService(logger: logger)
+        logger.log(level: .info, category: .app, message: "Unique export test")
+        logger.flush()
+
+        let first = try service.exportDiagnosticZip(includeOSLog: false)
+        let second = try service.exportDiagnosticZip(includeOSLog: false)
+        defer {
+            try? FileManager.default.removeItem(at: first)
+            try? FileManager.default.removeItem(at: second)
+        }
+
+        XCTAssertNotEqual(first, second)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+        XCTAssertTrue(first.lastPathComponent.hasPrefix("Taka-Logs-"))
+    }
+
     func testUploadDiagnosticBundleSuccessAndAuthError() async throws {
         let logger = AppLogger(logsDirectory: tempDir)
         let service = DiagnosticLogService(logger: logger)

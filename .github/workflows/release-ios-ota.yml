@@ -10,7 +10,7 @@ on:
       release_notes:
         description: "版本更新说明（显示在 SideStore 订阅源中）"
         required: false
-        default: "MangaReader 自动构建版本"
+        default: "Taka 自动构建版本"
 
 jobs:
   build-and-publish:
@@ -43,7 +43,7 @@ jobs:
         run: |
           IPA_SIZE=$(stat -f%z "dist-ota/MangaReader-${VERSION}.ipa")
           {
-            echo "### MangaReader iOS OTA Release"
+            echo "### Taka iOS OTA Release"
             echo ""
             echo "- **Version**: \`${VERSION}\` (build \`${GITHUB_RUN_NUMBER}\`)"
             echo "- **IPA Size**: \`${IPA_SIZE}\` bytes"
