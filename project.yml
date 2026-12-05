@@ -1,6 +1,9 @@
 name: MangaReader
 options:
-  bundleIdPrefix: com.mangareader
+  # 与目标 PRODUCT_BUNDLE_IDENTIFIER (com.ppwstack.mangareader) 及 OAuth URL Name 保持一致。
+  # 注：代码内部 UserDefaults 键（ReaderSettings.swift）、Keychain 服务名与 DispatchQueue 标签
+  # 保留历史前缀 `com.mangareader.*`，以确保老用户本地偏好与凭据平滑兼容。
+  bundleIdPrefix: com.ppwstack
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "15.0"

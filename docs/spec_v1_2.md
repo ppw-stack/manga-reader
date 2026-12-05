@@ -12,7 +12,7 @@
 | **阅读器增强** | 竖屏宽图跨页自动拆页 | iPhone / iPad 竖屏 | 手机竖屏看日漫双页跨页图时文字过小看不清 | 低（归入「阅读模式」子抽屉） |
 | **阅读器增强** | 长按临时放大镜 & 跨页速览 | iPhone / iPad | 局部小字注音/拟声词放大繁琐，不想破坏当前缩放比例 | 极低（纯手势，无新增常驻按钮） |
 | **阅读器增强** | 拟真卷页翻页动画（Page Curl） | iPhone / iPad | 部分单行本用户偏好传统纸书翻页质感 | 低（归入「阅读模式」子抽屉） |
-| **外设交互** | Apple Pencil Pro 捏合/轻点手势 | iPadOS 17.5+ | iPad 手写笔用户不放下笔即可翻页或呼出工具栏 | 极低（归入「外接设备」设置页） |
+| **外设交互** | Apple Pencil Pro 捏合/轻点手势 *（延后至后续版本，当前未实现）* | iPadOS 17.5+ | iPad 手写笔用户不放下笔即可翻页或呼出工具栏 | 极低（归入「外接设备」设置页） |
 | **追踪与刮削** | Bangumi / AniList 进度追踪 | 全平台 | 核心漫画玩家希望看完自动同步追番/阅读进度 | 中（设置页授权 + 详情页绑定入口） |
 | **追踪与刮削** | 外部元数据刮削（无 XML 兜底） | 全平台 | 大量民间打包 CBZ 缺少 `ComicInfo.xml`，缺乏作者/简介/标签 | 中（详情页右上角菜单触发） |
 | **书架与统计** | 智能合集 & 纯本地阅读统计 | 全平台 | 藏书量破百后手动分类耗时；用户希望回顾阅读习惯 | 低（书架筛选胶囊 + 设置页入口） |
@@ -44,8 +44,10 @@
 *   **日漫 RTL 适配**：RTL 模式下强制将书脊（`spineLocation`）逻辑与翻页数据源方向反转，确保从左向右滑动/点击左侧为“向后翻下一页”。
 *   *限制说明*：条漫瀑布流模式（`.webtoon`）下自动置灰隐藏卷页选项。
 
-### 2.4 iPad Apple Pencil Pro 交互（iPadOS 17.5+）
-*   使用 SwiftUI 原生 `.onPencilDoubleTap` 与 `.onPencilSqueeze` 修饰符：
+### 2.4 iPad Apple Pencil Pro 交互（iPadOS 17.5+，后续版本计划）
+> **当前实现状态**：已移至后续版本计划。当前 `ReaderInputController` 仅实现外接键盘与蓝牙手柄（`GCController`）映射，尚未接入 Apple Pencil Pro 手势绑定。
+
+*   规划使用 SwiftUI 原生 `.onPencilDoubleTap` 与 `.onPencilSqueeze` 修饰符：
     *   **轻点两下（Double Tap）**：默认映射为「下一页」（可在设置页自定义为上一页 / 切换 HUD / 开关放大镜）。
     *   **捏合（Squeeze）**：默认呼出/隐藏阅读器顶部与底部 HUD 控制栏。
 
@@ -127,9 +129,12 @@ final class SmartCollection {
     var sortOrder: Int
 }
 
-// 4. 增量扩展 ReaderSettings（UserDefaults / SwiftData）
+// 4. 增量扩展 ReaderSettings（UserDefaults）
+// 已实现持久化：
 // - autoSplitWideSpreads: Bool = true
 // - pageTransitionStyle: String = "slide" // "slide" | "none" | "pageCurl"
+//
+// 规划项（当前版本尚未在 ReaderSettings 中定义持久化键，随后续版本补齐）：
 // - enableLongPressLoupe: Bool = true
 // - pencilDoubleTapAction: String = "nextPage"
 // - pencilSqueezeAction: String = "toggleHUD"
@@ -147,7 +152,7 @@ final class SmartCollection {
     *   右上角 `···` 菜单新增：`刮削元数据`、`关联 Bangumi / AniList`、`查看阅读统计`。
     *   已关联追踪时，在「来自：家庭 NAS」下方增加一行轻量化同步徽章（点击可手动同步或解绑）。
 3.  **设置页**（`08-settings-storage-light`）：
-    *   「阅读与书架偏好」→ `蓝牙手柄与键盘映射` 更名为 `外接设备与 Apple Pencil`，内部按设备类型（iPad）动态显示 Pencil Pro 手势配置。
+    *   「阅读与书架偏好」→ 当前仍保留 `蓝牙手柄与键盘映射`（仅支持外接键盘与 `GCController` 手柄）；`外接设备与 Apple Pencil` 及 Pencil Pro 手势配置随后续版本一并接入。
     *   「同步与隐私安全」新增：`第三方进度追踪（Bangumi / AniList）` 行（展示已授权账号数）与 `本地阅读统计` 行。
 
 ---

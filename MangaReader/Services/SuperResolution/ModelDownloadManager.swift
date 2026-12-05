@@ -46,6 +46,7 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
     public let repoPath: String
     public let fileName: String
     public let expectedSizeBytes: Int64
+    public let license: String
 
     public init(
         id: String,
@@ -55,7 +56,8 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
         category: AIModelCategory = .bwManga,
         repoPath: String,
         fileName: String,
-        expectedSizeBytes: Int64
+        expectedSizeBytes: Int64,
+        license: String = ""
     ) {
         self.id = id
         self.displayName = displayName
@@ -65,6 +67,7 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
         self.repoPath = repoPath
         self.fileName = fileName
         self.expectedSizeBytes = expectedSizeBytes
+        self.license = license
     }
 
     public func downloadURL(mirror: AIModelMirror) -> URL? {
@@ -85,7 +88,8 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
             category: .bwManga,
             repoPath: "22ppw/manga-reader-coreml-models",
             fileName: "MangaJaNai-V1-2x-1600p.mlpackage.zip",
-            expectedSizeBytes: 30_903_197
+            expectedSizeBytes: 30_903_197,
+            license: "CC BY-NC 4.0（非商业）"
         ),
         AIModelPreset(
             id: "MangaJaNai-V1-2x-1400p",
@@ -95,7 +99,8 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
             category: .bwManga,
             repoPath: "22ppw/manga-reader-coreml-models",
             fileName: "MangaJaNai-V1-2x-1400p.mlpackage.zip",
-            expectedSizeBytes: 30_903_494
+            expectedSizeBytes: 30_903_494,
+            license: "CC BY-NC 4.0（非商业）"
         ),
         AIModelPreset(
             id: "Waifu2x-SwinUNet-ArtScan-4x",
@@ -105,7 +110,8 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
             category: .bwManga,
             repoPath: "22ppw/manga-reader-coreml-models",
             fileName: "Waifu2x-SwinUNet-ArtScan-4x.mlpackage.zip",
-            expectedSizeBytes: 8_103_624
+            expectedSizeBytes: 8_103_624,
+            license: "MIT"
         ),
         AIModelPreset(
             id: "Waifu2x-CUNet-Art-2x",
@@ -115,7 +121,8 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
             category: .bwManga,
             repoPath: "22ppw/manga-reader-coreml-models",
             fileName: "Waifu2x-CUNet-Art-2x.mlpackage.zip",
-            expectedSizeBytes: 2_391_053
+            expectedSizeBytes: 2_391_053,
+            license: "MIT"
         ),
         AIModelPreset(
             id: "IllustrationJaNai-V3-2x-FDAT-M",
@@ -125,7 +132,8 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
             category: .colorIllustration,
             repoPath: "22ppw/manga-reader-coreml-models",
             fileName: "IllustrationJaNai-V3-2x-FDAT-M.mlpackage.zip",
-            expectedSizeBytes: 7_486_286
+            expectedSizeBytes: 7_486_286,
+            license: "CC BY-NC-SA 4.0（非商业）"
         ),
         AIModelPreset(
             id: "Waifu2x-SwinUNet-Art-2x",
@@ -135,7 +143,8 @@ public struct AIModelPreset: Identifiable, Sendable, Equatable {
             category: .colorIllustration,
             repoPath: "22ppw/manga-reader-coreml-models",
             fileName: "Waifu2x-SwinUNet-Art-2x.mlpackage.zip",
-            expectedSizeBytes: 7_091_510
+            expectedSizeBytes: 7_091_510,
+            license: "MIT"
         )
     ]
 }

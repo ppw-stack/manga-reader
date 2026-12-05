@@ -44,7 +44,7 @@ open MangaReader.xcodeproj
 
 ## 代码风格
 
-- Swift 6 / SwiftUI，尽量沿用现有目录结构与命名。
+- Swift 5.9+ / SwiftUI（与 `Package.swift` 的 `swift-tools-version: 5.9` 及 `project.yml` 的 `SWIFT_VERSION: "5.9"` 保持一致），尽量沿用现有目录结构与命名。
 - 使用 `@Observable`、依赖注入与现有 Service 分层，不要绕过既有抽象直接访问底层。
 - 新增第三方依赖前请先讨论：优先使用系统框架，避免引入体积大或许可证不兼容的库。
 - 注释与文档使用中文，保持与现有代码一致；面向公众的 API 文档可中英混合。
@@ -63,4 +63,5 @@ open MangaReader.xcodeproj
 ## 维护者说明
 
 - OTA 发布 workflow（`.github/workflows/release-ios-ota.yml`）依赖维护者仓库的 Secrets，仅能在上游仓库运行；Fork 后请自行配置或禁用。
+- 重大版本发版或新增核心模块时，请同步检查并更新根目录 [README.md](README.md) 的功能清单与里程碑状态。
 - 维护者可能对 PR 做 squash merge，并在合并时调整提交信息。

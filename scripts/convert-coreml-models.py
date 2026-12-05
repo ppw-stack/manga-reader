@@ -3,6 +3,21 @@
 Convert MangaJaNai V1, IllustrationJaNai V3 (FDAT/DAT2/HAT), and Waifu2x (Swin-UNet/CUNet)
 PyTorch weights into FP16 Core ML (.mlpackage.zip) packages for iOS / Apple Neural Engine,
 with automated PyTorch vs Core ML numerical verification and Hugging Face Hub upload.
+
+Upstream model sources & licenses (weights are NOT covered by this repo's Apache-2.0 license;
+see THIRD_PARTY_NOTICES.md for full details):
+- MangaJaNai V1:
+    Source:  https://github.com/the-database/MangaJaNai
+    License: CC BY-NC 4.0 (Non-Commercial; commercial use prohibited)
+- IllustrationJaNai V3:
+    Source:  https://openmodeldb.info/models/4x-IllustrationJaNai-V1-ESRGAN
+             (confirm V3-detail variant terms with upstream author before redistribution)
+    License: CC BY-NC-SA 4.0 (Non-Commercial ShareAlike; commercial use prohibited)
+- Waifu2x (Swin-UNet / CUNet via nunif):
+    Source:  https://github.com/nagadomi/nunif
+    License: MIT
+- Converted Core ML distribution repo (runtime download by iOS client):
+    https://huggingface.co/22ppw/manga-reader-coreml-models
 """
 
 import argparse
@@ -269,6 +284,10 @@ MODEL_SPECS = [
         "weight": EXTRACTED_DIR / "pretrained_models/cunet/art/noise1_scale2x.pth",
         "tile_size": 128,
     },
+    # 以下两款 4× 彩色超分模型为「实验性 / 仅离线验证」条目：
+    # 受端侧显存占用与推理耗时限制，暂未纳入客户端 AIModelPreset.catalog
+    # （MangaReader/Services/SuperResolution/ModelDownloadManager.swift 仅开放前 6 款生产预设：
+    # 4 款黑白漫画 + 2 款彩色插画/条漫）。
     {
         "id": "IllustrationJaNai-V3-4x-DAT2",
         "loader": "spandrel",

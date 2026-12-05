@@ -85,6 +85,7 @@ public enum CBRImportPreference: String, Codable, CaseIterable, Sendable {
 public final class ReaderSettings {
     public static let autoScrapeDefaultsKey = "com.mangareader.autoScrapeMetadata"
 
+    // 保留历史 `com.mangareader.*` 键前缀以保证老用户 UserDefaults 偏好兼容（App Bundle ID 为 `com.ppwstack.mangareader`）
     private enum Keys {
         static let layoutMode = "com.mangareader.settings.layoutMode"
         static let readingDirection = "com.mangareader.settings.readingDirection"

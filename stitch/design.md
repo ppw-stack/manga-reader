@@ -25,6 +25,10 @@ rounded:
   full: "9999px"
 ---
 
+> [!IMPORTANT]
+> **归档说明（已取代）**：本文件记录的是早期 Google Stitch 探索阶段的「全深色炭黑画廊风」视觉草案，**已由 [docs/spec.md](../docs/spec.md) 第 3 章与 [stitch/README.md](README.md) 的定稿视觉规范取代**。
+> 当前正式视觉基调为分层方案：**浅色主界面**（书架 / 远程书库 / 详情 / 设置：`#F2F2F7` 画布、`#FFFFFF` 卡片、`#007AFF` 主色）+ **深色阅读器 HUD**（`#000000` OLED 纯黑画布、`rgba(28, 30, 36, 0.85)` 毛玻璃浮层、`#7C3AED` AI 超分强调色）。新增 UI 与视觉迭代请一律以 `docs/spec.md` 第 3 章与 `MangaReader/DesignSystem/ThemeTokens.swift` 为准。
+
 ## Overview
 A completely free, ad-free, native iOS & iPadOS local/NAS comic and manga reader ("Form A"). Visual mood: "Gallery-grade dark minimalism"—the interface stays whisper-quiet so comic artwork and vibrant covers take center stage. Avoid cluttered engineer-style settings screens, paywalls, or promotional banners; favor generous whitespace, translucent glass overlays, and crisp iOS Human Interface Guidelines ergonomics.
 

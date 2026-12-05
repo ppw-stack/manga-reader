@@ -25,7 +25,7 @@
 *   **UI 框架**：SwiftUI（`NavigationStack`、`TabView`、`.sheet`、`.fullScreenCover`），复杂手势缩放与翻页画布底层桥接 `UIViewRepresentable`（`UIScrollView` / `UIPageViewController`）。
 *   **状态与持久化**：Swift Observation (`@Observable`) + `SwiftData`（书架元数据、卷列表、阅读进度、远程源配置）。
 *   **凭证安全**：`Keychain`（所有 SMB/WebDAV 密码、Komga API Key 与网盘 OAuth Token **严禁明文存入 SwiftData**）。
-*   **跨设备同步**：`CloudKit`（仅同步轻量级阅读页码、书签与收藏索引，不同步漫画大文件）。
+*   **跨设备同步（路线图待开发）**：当前版本仅通过本地持久化 `SwiftData` 容器（`ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)`）存储数据，尚未接入 `CloudKit`；后续规划接入 `CloudKit` 同步轻量级阅读页码、书签与收藏索引（不同步漫画大文件）。
 *   **压缩包与流式解析**：
     *   ZIP / CBZ：基于 Central Directory 的随机访问解包（支持本地文件与 HTTP Range / SMB 局部字节流直读）。
     *   RAR / CBR：`UnrarKit` 或 `libarchive`（不支持远程随机跳页，需按需下载缓存至独立临时目录；导入本地时提供无损重打包为 CBZ 选项）。
@@ -35,7 +35,7 @@
     *   去白边：Core Image / Accelerate 边缘亮度阈值检测。
     *   端侧超分去噪：`Core ML`（量化版 Real-CUGAN / Waifu2x，支持保网点降噪）。
     *   文字提取：原生 `VisionKit` (`ImageAnalysisInteraction`) 实现 Live Text 实况文本。
-*   **远程协议**：SMB (`AMSMB2` / `libsmb2`)、WebDAV (`URLSession` + PROPFIND)、OPDS / OPDS-PSE (Komga / Kavita)、iCloud Drive (`FileManager`)、国内网盘（官方 OpenAPI OAuth 授权流式直读）。
+*   **远程协议**：SMB (`AMSMB2` / `libsmb2`)、WebDAV (`URLSession` + PROPFIND)、OPDS / OPDS-PSE (Komga / Kavita)、iCloud Drive (`FileManager`)、光鸭网盘（`guangyapan`）。（阿里云盘、百度网盘等其他国内网盘暂未接入，列为后续排期项。）
 
 ### 2.2 推荐目录结构
 ```text
@@ -119,7 +119,7 @@ enum ReadingDirection: String, Codable {
 }
 
 enum SourceProtocol: String, Codable {
-    case local, smb, webdav, opds, icloud, aliyun, baidu
+    case local, smb, webdav, opds, kavita, icloud, guangyapan
 }
 
 @Model
@@ -197,7 +197,7 @@ final class RemoteSource {
 2.  **远程书库（`02-remote-library-light`）**
     *   单行大标题 `远程书库` + `6 个在线` 徽章，右侧刷新与 `+ 添加源`。
     *   分组 1（自托管与局域网）：SMB、Komga (OPDS-PSE)、WebDAV 卡片（含在线点、延迟、能力胶囊）。
-    *   分组 2（云盘直连）：iCloud Drive、阿里云盘、百度网盘（保持精简卡片，**不内嵌缓存进度条**）。
+    *   分组 2（云盘直连）：iCloud Drive、光鸭网盘（保持精简卡片，**不内嵌缓存进度条**；其他国内网盘如阿里云盘、百度网盘暂未接入，后续按需排期）。
     *   分组 3（快捷传书）：`Wi-Fi 网页端传书`（原生 `Toggle` + 局域网 IP + 一键复制）与 `从系统「文件」App 导入`。
     *   **二级流 · 添加远程源表单**：`.sheet` 原生 `Form`，支持协议切换、连通性测试，凭证写入 Keychain。
 
@@ -234,7 +234,7 @@ final class RemoteSource {
 6.  **设置与存储管理（`08-settings-storage-light`）**
     *   置顶存储卡片：总占用 + 3 段式比例条（本地漫画蓝 / 临时解压缓存橙 / 封面缩略图灰）+ `一键清理临时缓存`（带清理中动画与释放反馈）+ `本地离线目录管理`。
     *   阅读与书架偏好：默认翻页与热区（二级页提供分页/条漫独立 3×3 九宫格热区预设）、书架双行完整长书名开关、蓝牙手柄与键盘映射（二级页支持点选动作按键录制）、端侧 AI 超分（`NEURAL` + `18 MB` 单行不折行）。
-    *   同步与隐私安全：iCloud 进度同步、生物识别与私密书架 (Face ID)、无痕阅读模式、多任务后台模糊与防窥。
+    *   同步与隐私安全：iCloud 进度同步（路线图待开发）、生物识别与私密书架 (Face ID)、无痕阅读模式、多任务后台模糊与防窥。
     *   外观与关于：主题与 App 图标、关于与开源许可、已就绪存储引擎胶囊、页脚文案：`纯粹离线 · 零追踪 · 零广告 · 免费纯净` / `专为漫画收藏者打造的画质优先本地与私有云阅读器`。
 
 7.  **空状态（Empty State）**
@@ -267,7 +267,7 @@ final class RemoteSource {
     *   **`ComicInfo.xml` 优先解析**：读取 `Series`、`Writer`、`Summary`、`Genre`、`Manga`；若 `Manga == "YesAndRightToLeft"`，自动设为 `.rtl` 并点亮顶栏 `RTL 自动` 徽章。
     *   **固实 7Z / CBR 降级**：远程非流式压缩包自动降级为先下载到本地缓存再解压。
 4.  **双向进度同步防回退**
-    *   对接 Komga / Kavita / iCloud 同步时，严格执行**“绝不将服务端已标记为‘已读完’的作品倒退覆盖为‘阅读中’”**。
+    *   对接 Komga / Kavita（及后续接入的 CloudKit 同步）时，严格执行**“绝不将服务端已标记为‘已读完’的作品倒退覆盖为‘阅读中’”**。
 5.  **Core ML 端侧超分分块推理**
     *   配置 `computeUnits = .all` 优先走 Neural Engine；大图按 `512×512`（带 Overlap Padding）分块异步推理拼接，避免峰值内存暴涨。
 
@@ -277,8 +277,8 @@ final class RemoteSource {
 
 ### 8.1 分阶段里程碑
 1.  **Phase 1（MVP 本地闭环）**：Design System + 3 Tab 主框架 + 本地 CBZ/ZIP/PDF 导入（含 CBR 重打包）+ `ComicInfo.xml` 解析 + 全屏深色 HUD 阅读器（Aspect Fit、RTL 滑块、ImageIO 防 OOM、条漫切片）+ 存储管理与一键清缓存。
-2.  **Phase 2（私有云与同步）**：SMB / WebDAV / Komga (OPDS-PSE) 流式直读 + 远程目录树浏览器 + Wi-Fi 网页传书 + iCloud 轻量进度同步 + Face ID 隐私书架 + 后台防窥模糊 + iPad 横屏双页适配。
-3.  **Phase 3（画质增强与外设）**：端侧 Core ML 超分去噪（含保网点与长按对比）+ 自动去白边 + Live Text 实况文本 + 蓝牙手柄/键盘映射 + 国内网盘 OpenAPI 接入。
+2.  **Phase 2（私有云与同步）**：SMB / WebDAV / Komga (OPDS-PSE) 流式直读 + 远程目录树浏览器 + Wi-Fi 网页传书 + Face ID 隐私书架 + 后台防窥模糊 + iPad 横屏双页适配。（注：CloudKit 轻量进度同步列为路线图待开发项，当前仅使用本地持久化 SwiftData 容器。）
+3.  **Phase 3（画质增强与外设）**：端侧 Core ML 超分去噪（含保网点与长按对比）+ 自动去白边 + Live Text 实况文本 + 蓝牙手柄/键盘映射 + iCloud Drive 与光鸭网盘接入（阿里云盘、百度网盘暂未接入，后续按需排期）。
 
 ### 8.2 App Store 合规清单
 *   [ ] **Zero-IP 素材（Guideline 5.2）**：Xcode 内置示例漫画、测试样本与 App Store 截图/视频必须 100% 使用原创无版权作品（如《星穹回响》等），严禁出现任何知名版权漫画。

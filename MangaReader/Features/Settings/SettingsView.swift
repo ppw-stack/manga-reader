@@ -727,9 +727,10 @@ struct AISuperResSettingsView: View {
                     Text(preset.subtitle)
                         .font(.system(size: 12))
                         .foregroundStyle(ThemeTokens.textSecondary)
-                    Text(isInstalled
-                         ? "已安装 · \(StorageBreakdown.format(modelManager.installedSizeBytes(for: preset.id)))"
-                         : "约 \(preset.formattedSize)")
+                    let sizeLabel = isInstalled
+                        ? "已安装 · \(StorageBreakdown.format(modelManager.installedSizeBytes(for: preset.id)))"
+                        : "约 \(preset.formattedSize)"
+                    Text(preset.license.isEmpty ? sizeLabel : "\(sizeLabel) · 许可：\(preset.license)")
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(ThemeTokens.textMuted)
