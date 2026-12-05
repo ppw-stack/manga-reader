@@ -22,11 +22,15 @@
 
 ## 界面预览
 
-以下截图来自 iOS / iPadOS 模拟器，仅使用项目原创素材（拍摄规范见 [docs/assets/README.md](docs/assets/README.md)）；拟真卷页与 AI 对比动效待真机录屏补充。
+以下截图由 [`scripts/capture-screenshots.sh`](scripts/capture-screenshots.sh) 在 iOS / iPadOS 模拟器中自动采集，仅使用项目原创示例素材（拍摄规范见 [docs/assets/README.md](docs/assets/README.md)）；拟真卷页与 AI 对比动效待真机录屏补充。
 
-| iPhone（竖屏） | iPad（大屏） |
-| :---: | :---: |
-| <img src="docs/assets/iphone-bookshelf.png" width="260" alt="iPhone 书架"> | <img src="docs/assets/ipad-bookshelf.png" width="360" alt="iPad 书架"> |
+| iPhone 书架 | iPhone 沉浸阅读器 | iPhone 深色 HUD |
+| :---: | :---: | :---: |
+| <img src="docs/assets/iphone-bookshelf.png" width="220" alt="iPhone 书架"> | <img src="docs/assets/iphone-reader.jpg" width="220" alt="iPhone 沉浸阅读器"> | <img src="docs/assets/iphone-reader-hud.jpg" width="220" alt="iPhone 深色 HUD"> |
+
+| iPad 书架 | iPad 横屏双页 | iPad 深色 HUD |
+| :---: | :---: | :---: |
+| <img src="docs/assets/ipad-bookshelf.png" width="380" alt="iPad 书架"> | <img src="docs/assets/ipad-reader.jpg" width="380" alt="iPad 横屏双页阅读"> | <img src="docs/assets/ipad-reader-hud.jpg" width="380" alt="iPad 深色 HUD"> |
 
 设计原型见 [stitch/README.md](stitch/README.md)。
 
