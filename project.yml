@@ -81,10 +81,26 @@ targets:
       - package: AMSMB2
         embed: true
       - package: Unrar
+  # 仅用于生成 README 展示截图（scripts/capture-screenshots.sh），不在 CI 中运行
+  MangaReaderUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: MangaReaderUITests
+    dependencies:
+      - target: MangaReader
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.ppwstack.mangareader.uitests
 schemes:
   MangaReader:
     build:
       targets:
         MangaReader: all
+    test:
+      targets:
+        - MangaReaderUITests
     run:
       config: Debug

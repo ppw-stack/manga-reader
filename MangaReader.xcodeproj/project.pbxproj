@@ -66,6 +66,7 @@
 		C0BA36558ED264A139AEEFEA /* ModelDownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9B018287278EB6BD8DC5014 /* ModelDownloadManager.swift */; };
 		C3ED3A6B06910486F02AC631 /* ArchiveFormatSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1AD9CF991D96B137D09992 /* ArchiveFormatSniffer.swift */; };
 		C8028D6DE5705354A8B9D6E0 /* OfflineSuperResolutionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEE2B7CF7D7E52C32E0DB33 /* OfflineSuperResolutionService.swift */; };
+		CAE7456B5BA48EC5074B076C /* ScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94ADC20FB94A1CAEFC3DA2B8 /* ScreenshotTests.swift */; };
 		CB690D47B15D7C7DA315ED76 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE3A98D271A9255CAF335033 /* SettingsView.swift */; };
 		D5950D5C38A4CE0E04CF49C8 /* MetadataScraperService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF50FA85B0E00D631A0F5F62 /* MetadataScraperService.swift */; };
 		DAB674AF4BA2D1BEB593BB8A /* SuperResolutionPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11F07E98B983603870F2F310 /* SuperResolutionPipeline.swift */; };
@@ -87,6 +88,16 @@
 		FC212A31519FD9AAC2771326 /* BiometricAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3E694B2E67FC8B28BFA1CB /* BiometricAuthService.swift */; };
 		FDF39FB4F99FA8EC9E045839 /* Unrar in Frameworks */ = {isa = PBXBuildFile; productRef = 8D34A93F0934753A4E0BC87E /* Unrar */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		12A8C536D606FEE97065D821 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9AD440DA5D8989FDC75214BB /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CDD81BEBD7A05156F9A7A11E;
+			remoteInfo = MangaReader;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		901EB923659996B64A391D06 /* Embed Frameworks */ = {
@@ -122,6 +133,7 @@
 		2FB62128224FB943861CDF2F /* GuangYaPanAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuangYaPanAuthService.swift; sourceTree = "<group>"; };
 		31E57FEC1576FA6D77D80438 /* GuangYaPanClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuangYaPanClient.swift; sourceTree = "<group>"; };
 		3510E961C2C5F6592B8896F5 /* OPDSClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OPDSClient.swift; sourceTree = "<group>"; };
+		36C77DC977B0E36AC280EFB0 /* MangaReaderUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MangaReaderUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		37878DBD2D8EC96D206B8F32 /* MangaTitleCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MangaTitleCleaner.swift; sourceTree = "<group>"; };
 		39C9B051ADED886BD1F43F21 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		407476D517EF4BE28AA45BCE /* LiveTextImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTextImageView.swift; sourceTree = "<group>"; };
@@ -150,6 +162,7 @@
 		8718258B5461B6698D3ECB02 /* WideSpreadSplitPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WideSpreadSplitPlanner.swift; sourceTree = "<group>"; };
 		88D11FF3E4E83DD5AD407353 /* DiagnosticLogService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticLogService.swift; sourceTree = "<group>"; };
 		93000387FFB4C887A82DF405 /* ReaderZoomablePageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderZoomablePageView.swift; sourceTree = "<group>"; };
+		94ADC20FB94A1CAEFC3DA2B8 /* ScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTests.swift; sourceTree = "<group>"; };
 		958D06582CFEB29E1B0CD5C7 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		961B41DADF6418A0DCB3A8C2 /* RTLProgressSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RTLProgressSlider.swift; sourceTree = "<group>"; };
 		96285B00693332D2F918EA87 /* BorderCropDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BorderCropDetector.swift; sourceTree = "<group>"; };
@@ -210,6 +223,7 @@
 			children = (
 				64A14DFDDE8018827F37DF5B /* SampleCovers */,
 				4154F01251BE161287CCCC0A /* MangaReader */,
+				FCA6441F6C18FE3D0E0B2A3D /* MangaReaderUITests */,
 				684C2216133AC5CC72770024 /* Resources */,
 				AB49DA418A70C974C0B295C2 /* Frameworks */,
 				E558E990E8685133F7A2BF32 /* Products */,
@@ -451,6 +465,7 @@
 			isa = PBXGroup;
 			children = (
 				157B2E2D3E1E0D04B6B3D838 /* MangaReader.app */,
+				36C77DC977B0E36AC280EFB0 /* MangaReaderUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -472,9 +487,35 @@
 			path = Remote;
 			sourceTree = "<group>";
 		};
+		FCA6441F6C18FE3D0E0B2A3D /* MangaReaderUITests */ = {
+			isa = PBXGroup;
+			children = (
+				94ADC20FB94A1CAEFC3DA2B8 /* ScreenshotTests.swift */,
+			);
+			path = MangaReaderUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		AB3B277B941E27BFC99EE9BC /* MangaReaderUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3A1077668D7D952CFF97E774 /* Build configuration list for PBXNativeTarget "MangaReaderUITests" */;
+			buildPhases = (
+				3918BF91806E6773550874C5 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7968EA618436E3ED64970375 /* PBXTargetDependency */,
+			);
+			name = MangaReaderUITests;
+			packageProductDependencies = (
+			);
+			productName = MangaReaderUITests;
+			productReference = 36C77DC977B0E36AC280EFB0 /* MangaReaderUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		CDD81BEBD7A05156F9A7A11E /* MangaReader */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 1EDBFF68BB98ED90805B5124 /* Build configuration list for PBXNativeTarget "MangaReader" */;
@@ -506,6 +547,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1500;
 				TargetAttributes = {
+					AB3B277B941E27BFC99EE9BC = {
+						TestTargetID = CDD81BEBD7A05156F9A7A11E;
+					};
 					CDD81BEBD7A05156F9A7A11E = {
 						ProvisioningStyle = Automatic;
 					};
@@ -530,6 +574,7 @@
 			projectRoot = "";
 			targets = (
 				CDD81BEBD7A05156F9A7A11E /* MangaReader */,
+				AB3B277B941E27BFC99EE9BC /* MangaReaderUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -548,6 +593,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		3918BF91806E6773550874C5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CAE7456B5BA48EC5074B076C /* ScreenshotTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		64068BCDC8A943C38420BED7 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -629,6 +682,14 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		7968EA618436E3ED64970375 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CDD81BEBD7A05156F9A7A11E /* MangaReader */;
+			targetProxy = 12A8C536D606FEE97065D821 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
 		0404BCE9DE3C71BE103E0287 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -695,6 +756,42 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
+		};
+		2DE31597A4DE826AA3820F0B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ppwstack.mangareader.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MangaReader;
+			};
+			name = Debug;
+		};
+		32357BBA25BAEBB94831DB57 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ppwstack.mangareader.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MangaReader;
+			};
+			name = Release;
 		};
 		6051A8AE9324BE81A7721587 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -803,6 +900,15 @@
 			buildConfigurations = (
 				A1A3FF05480B914497B93F7B /* Debug */,
 				6051A8AE9324BE81A7721587 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		3A1077668D7D952CFF97E774 /* Build configuration list for PBXNativeTarget "MangaReaderUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2DE31597A4DE826AA3820F0B /* Debug */,
+				32357BBA25BAEBB94831DB57 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
