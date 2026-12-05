@@ -14,7 +14,7 @@
 | A1 | Ink 墨黑折纸鹰 | `docs/brand/flow-raw/taka-icon-ink-hero.png` → 默认 `AppIcon` |
 | A2 | Paper 和纸浅白折纸鹰 | `docs/brand/flow-raw/taka-icon-paper-hero.png` → `AppIconPaper` |
 | A3 | Sapphire 深海玻璃蓝折纸鹰 | `docs/brand/flow-raw/taka-icon-sapphire-hero.png` → `AppIconSapphire` |
-| B1 | Taka 16:9 品牌横幅 | `docs/assets/taka-readme-hero.png`，并派生社交预览图 |
+| B1 | Taka 16:9 品牌横幅 | `docs/assets/taka-readme-hero.png`（素材源，供脚本派生社交预览图）；README 展示用压缩版 `taka-readme-hero.jpg`（约 200 KB） |
 
 ### 重新生成 App 图标与社交预览图
 

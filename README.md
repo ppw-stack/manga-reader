@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/taka-readme-hero.png" width="1200" alt="Taka 折纸鹰品牌横幅">
+  <img src="docs/assets/taka-readme-hero.jpg" width="1200" alt="Taka 折纸鹰品牌横幅">
 </p>
 
 # Taka
