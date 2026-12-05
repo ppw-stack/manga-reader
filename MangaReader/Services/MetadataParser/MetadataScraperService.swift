@@ -535,7 +535,7 @@ public enum MangaDexMetadataParser {
 public final class MetadataScraperService: @unchecked Sendable {
     public static let shared = MetadataScraperService()
 
-    private static let userAgent = "MangaReader-iOS/1.0 (https://github.com/ppw-stack/stitch-ios-manga-reader-library)"
+    private static let userAgent = "MangaReader-iOS/1.0 (https://github.com/ppw-stack/manga-reader)"
     private let session: URLSession
 
     private static func makeDefaultSession() -> URLSession {

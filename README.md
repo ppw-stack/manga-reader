@@ -43,7 +43,7 @@ open MangaReader.xcodeproj
 
 `.github/workflows/release-ios-ota.yml` 通过 `workflow_dispatch` 手动触发，构建未签名 IPA 并推送到 OTA 服务器。它依赖上游仓库 `deploy` environment 中的 6 个 Secrets（`SERVER_HOST` / `SERVER_PORT` / `SERVER_USER` / `SERVER_SSH_KEY` / `SERVER_TARGET_DIR` / `OTA_BASE_URL`）。
 
-该 job 已加 `if: github.repository == 'ppw-stack/stitch-ios-manga-reader-library'`，**Fork 仓库中会直接跳过**，不会因缺少 Secrets 而失败。自行部署请参考 [docs/ios-ota-deploy.md](docs/ios-ota-deploy.md) 并配置自己的 Secrets。
+该 job 已加 `if: github.repository == 'ppw-stack/manga-reader'`，**Fork 仓库中会直接跳过**，不会因缺少 Secrets 而失败。自行部署请参考 [docs/ios-ota-deploy.md](docs/ios-ota-deploy.md) 并配置自己的 Secrets。
 
 ## 研发里程碑状态
 
