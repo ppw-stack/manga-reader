@@ -18,6 +18,8 @@
 
 - https://github.com/ppw-stack/stitch-ios-manga-reader-library/security/advisories/new
 
+> 私密漏洞报告需要在仓库 **Settings → Code security → Private vulnerability reporting** 中启用；若该入口返回 404 或不可用，请使用下面的替代方式。
+
 如果该入口不可用，请先开一个**不含任何细节**的 Issue，说明"需要私密安全联系方式"，维护者会与你建立私下沟通渠道。
 
 ### 报告中请包含
