@@ -1,0 +1,84 @@
+name: Bug 反馈
+description: 报告闪退、渲染异常、远程连接失败或其他功能缺陷
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！请尽量填写完整的复现步骤与环境信息，以便快速定位。
+        如涉及安全漏洞，请勿在此提交，改走 `SECURITY.md` 私密披露流程。
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 涉及模块
+      options:
+        - 本地书库与压缩包解析（CBZ / CBR / ZIP / PDF）
+        - 远程书库与网盘（SMB / WebDAV / OPDS / Kavita / iCloud / 光鸭网盘 / Wi-Fi 传书）
+        - 沉浸阅读器与手势交互（单页 / 双页 / 条漫 / 卷页 / 拆页 / 外设）
+        - 端侧 Core ML 超分画质增强
+        - 元数据刮削与进度追踪（Bangumi / AniList）
+        - 隐私书架、存储管理或诊断日志
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: App 版本 / Build 号
+      placeholder: 例如：1.0.0 (Build 12) 或 commit hash
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: iOS / iPadOS 版本
+      placeholder: 例如：iOS 17.6 / iPadOS 18.2
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号
+      placeholder: 例如：iPhone 15 Pro / iPad Pro 11-inch (M4)
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简明描述遇到的现象。
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 出现 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为
+      description: 你期望正常情况下应该发生什么。
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏诊断日志 / 截图（可选）
+      description: 可粘贴日志或直接拖入截图。上传前请确认已移除真实 NAS 地址、密码、Token 或 Cookie。
+    validations:
+      required: false

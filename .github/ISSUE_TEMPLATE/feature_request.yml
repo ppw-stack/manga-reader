@@ -1,0 +1,49 @@
+name: 功能建议
+description: 提出新功能想法或交互体验改进建议
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出改进建议！提交前请先确认该需求符合项目定位：
+        **本地 / NAS / 私有云与网盘专业漫画阅读器 · 完全免费、无广告、无账号体系、不接入盗版爬虫图源、不劫持系统音量键**。
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 所属模块
+      options:
+        - 本地书库与压缩包引擎
+        - 远程书库与网盘协议
+        - 沉浸阅读器与手势 / 外设
+        - 端侧 Core ML 超分画质增强
+        - 元数据刮削、追踪与统计
+        - 设置、存储与隐私
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      description: 描述你当前遇到什么不便，或者希望解决什么问题。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 描述你期望的交互方式或功能表现。
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: boundary_check
+    attributes:
+      label: 项目边界确认
+      options:
+        - label: 该建议不引入盗版爬虫图源、账号体系、广告/付费墙或音量键劫持
+          required: true
