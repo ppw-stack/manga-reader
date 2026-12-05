@@ -107,6 +107,10 @@ public final class StorageManager: @unchecked Sendable {
     public func importLocalFile(from sourceURL: URL) throws -> URL {
         ensureDirectoriesExist()
         let dest = localComicsDirectory.appendingPathComponent(sourceURL.lastPathComponent)
+        // 源文件已在本地书库目录内（如内置示例漫画）：无需复制，避免先删除自身导致导入失败
+        if sourceURL.resolvingSymlinksInPath().standardizedFileURL == dest.resolvingSymlinksInPath().standardizedFileURL {
+            return dest
+        }
         let fm = FileManager.default
         if fm.fileExists(atPath: dest.path) {
             try fm.removeItem(at: dest)
