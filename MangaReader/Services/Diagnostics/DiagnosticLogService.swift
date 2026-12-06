@@ -197,6 +197,7 @@ public final class DiagnosticLogService: @unchecked Sendable {
 
         let resolvedToken = (token ?? loadUploadToken()).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !resolvedToken.isEmpty else {
+            AppLogger.warning(.app, "诊断日志上报缺少 Token endpoint=\(url.host ?? "")\(url.path)")
             throw DiagnosticLogError.missingUploadToken
         }
 
@@ -211,12 +212,22 @@ public final class DiagnosticLogService: @unchecked Sendable {
         request.setValue("application/zip", forHTTPHeaderField: "Content-Type")
         request.setValue(zipURL.lastPathComponent, forHTTPHeaderField: "X-Log-Filename")
 
-        let (data, response) = try await session.upload(for: request, from: payload)
+        // 只记录主机与状态码，不记录 Token
+        let endpointDesc = "\(url.host ?? "")\(url.path)"
+        AppLogger.info(.app, "诊断日志上报开始 endpoint=\(endpointDesc) bytes=\(payload.count)")
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.upload(for: request, from: payload)
+        } catch {
+            AppLogger.error(.app, "诊断日志上报请求失败 endpoint=\(endpointDesc)", error: error)
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else {
             throw DiagnosticLogError.invalidResponse
         }
         guard (200...299).contains(http.statusCode) else {
             let bodyText = String(data: data, encoding: .utf8) ?? ""
+            AppLogger.warning(.app, "诊断日志上报被拒绝 status=\(http.statusCode) endpoint=\(endpointDesc)")
             throw DiagnosticLogError.serverRejected(statusCode: http.statusCode, message: bodyText)
         }
         guard let result = try? JSONDecoder().decode(DiagnosticUploadResult.self, from: data) else {

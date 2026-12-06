@@ -64,7 +64,7 @@ final class TrackingAuthCallbackTests: XCTestCase {
     @MainActor
     func testIncomingCallbackResumesPendingAuthorization() async throws {
         let service = TrackingAuthService(session: .shared, keychain: InMemorySecretStore(), defaults: makeDefaults().0)
-        async let callback: URL = try await service.awaitCallback { true }
+        async let callback: URL = try await service.awaitCallback(provider: .anilist) { true }
         // async let 的子任务可能尚未登记回调，先等登记完成再投递
         while !(service.hasPendingCallbackForTesting) { await Task.yield() }
 
@@ -80,7 +80,7 @@ final class TrackingAuthCallbackTests: XCTestCase {
     func testAwaitCallbackFailsWhenAuthorizationPageCannotStart() async {
         let service = TrackingAuthService(session: .shared, keychain: InMemorySecretStore(), defaults: makeDefaults().0)
         do {
-            _ = try await service.awaitCallback { false }
+            _ = try await service.awaitCallback(provider: .anilist) { false }
             XCTFail("Expected failure when the authorization page cannot be opened")
         } catch {
             XCTAssertTrue("\(error)".contains("无法打开授权页"))
@@ -90,7 +90,7 @@ final class TrackingAuthCallbackTests: XCTestCase {
     @MainActor
     func testSecondCallbackAfterFirstIsNotDoubleResumed() async throws {
         let service = TrackingAuthService(session: .shared, keychain: InMemorySecretStore(), defaults: makeDefaults().0)
-        async let callback: URL = try await service.awaitCallback { true }
+        async let callback: URL = try await service.awaitCallback(provider: .anilist) { true }
         while !(service.hasPendingCallbackForTesting) { await Task.yield() }
 
         _ = await service.handleIncomingCallback(URL(string: "mangareader://oauth/tracking#access_token=first")!)

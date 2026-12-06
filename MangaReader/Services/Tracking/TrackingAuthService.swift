@@ -154,10 +154,7 @@ public final class TrackingAuthService: @unchecked Sendable {
 
     // MARK: - 回调路由（ASWebAuthenticationSession 拦截 与 系统 onOpenURL 兜底 共用）
 
-    private func beginPendingCallback(_ continuation: CheckedContinuation<URL, Error>) {
-        pendingLock.lock(); defer { pendingLock.unlock() }
-        pendingCallback = continuation
-    }
+    private var pendingCallbackID: UUID?   // 与 pendingCallback 同受 pendingLock 保护
 
     private func hasPendingCallback() -> Bool {
         pendingLock.lock(); defer { pendingLock.unlock() }
@@ -168,26 +165,48 @@ public final class TrackingAuthService: @unchecked Sendable {
     var hasPendingCallbackForTesting: Bool { hasPendingCallback() }
 
     /// 仅当仍有等待中的回调时才恢复，保证续体只被恢复一次（会话拦截与系统回调可能同时到达）。
-    private func finishPendingCallback(with result: Result<URL, Error>) {
+    /// 传入 `id` 时只在该次授权仍待处理时生效，避免上一次授权遗留的超时定时器取消新的授权。
+    private func finishPendingCallback(id: UUID? = nil, with result: Result<URL, Error>) {
         pendingLock.lock()
         let continuation = pendingCallback
-        pendingCallback = nil
+        let currentID = pendingCallbackID
+        let matches = id == nil || id == currentID
+        if matches {
+            pendingCallback = nil
+            pendingCallbackID = nil
+        }
         pendingLock.unlock()
+        guard matches else { return }
         continuation?.resume(with: result)
     }
 
-    /// 等待 OAuth 回调：`start` 返回 false 表示授权页无法打开。超时按取消处理。
+    private static func describeCallback(_ url: URL) -> String {
+        // 回调 URL 的 query / fragment 含令牌或授权码，只保留 scheme 与路径
+        "\(url.scheme?.lowercased() ?? "")://\(url.host ?? "")\(url.path)"
+    }
+
+    /// 等待 OAuth 回调：`start` 返回 false 表示授权页无法打开。单次等待超过 10 分钟按取消处理。
     @MainActor
-    func awaitCallback(start: () -> Bool) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            beginPendingCallback(continuation)
+    func awaitCallback(provider: TrackingProvider, start: () -> Bool) async throws -> URL {
+        let attemptID = UUID()
+        return try await withCheckedThrowingContinuation { continuation in
+            pendingLock.lock()
+            pendingCallback = continuation
+            pendingCallbackID = attemptID
+            pendingLock.unlock()
+
             guard start() else {
-                finishPendingCallback(with: .failure(TrackingAuthError.invalidResponse("无法打开授权页，请稍后重试")))
+                AppLogger.warning(.tracking, "OAuth 授权页无法打开 provider=\(provider.rawValue)")
+                finishPendingCallback(id: attemptID, with: .failure(TrackingAuthError.invalidResponse("无法打开授权页，请稍后重试")))
                 return
             }
+            AppLogger.info(.tracking, "OAuth 等待网页授权回调 provider=\(provider.rawValue)")
+
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(Self.callbackTimeout * 1_000_000_000))
-                self?.finishPendingCallback(with: .failure(TrackingAuthError.oauthCancelled))
+                guard let self, self.hasPendingCallback() else { return }
+                AppLogger.info(.tracking, "OAuth 等待回调超时 provider=\(provider.rawValue)")
+                self.finishPendingCallback(id: attemptID, with: .failure(TrackingAuthError.oauthCancelled))
             }
         }
     }
@@ -199,7 +218,9 @@ public final class TrackingAuthService: @unchecked Sendable {
         guard let scheme = url.scheme?.lowercased(), Self.callbackSchemes.contains(scheme) else {
             return .ignored
         }
+        let callbackDesc = Self.describeCallback(url)
         if hasPendingCallback() {
+            AppLogger.info(.tracking, "收到系统 OAuth 回调，交还进行中的授权 callback=\(callbackDesc)")
             finishPendingCallback(with: .success(url))
             #if canImport(UIKit)
             Task { @MainActor in WebAuthSessionHolder.shared.cancelIfActive() }
@@ -209,8 +230,10 @@ public final class TrackingAuthService: @unchecked Sendable {
 
         // Bangumi 回调只有授权码，必须配合 Client Secret 换取令牌，无法脱离进行中的授权完成。
         guard let token = Self.extractAccessTokenFromCallback(url) else {
+            AppLogger.warning(.tracking, "收到回调但没有进行中的授权，且不含 access_token，已忽略 callback=\(callbackDesc)")
             return .ignored
         }
+        AppLogger.info(.tracking, "冷启动收到 OAuth 回调，直接验证令牌 callback=\(callbackDesc)")
         do {
             let credential = try await verifyAndSaveToken(
                 provider: .anilist,
@@ -222,6 +245,7 @@ public final class TrackingAuthService: @unchecked Sendable {
             }
             return .credentialSaved(credential)
         } catch {
+            AppLogger.error(.tracking, "冷启动回调登录失败 callback=\(callbackDesc)", error: error)
             return .failed(error.localizedDescription)
         }
     }
@@ -260,12 +284,19 @@ public final class TrackingAuthService: @unchecked Sendable {
         guard !trimmed.isEmpty else { throw TrackingAuthError.emptyToken }
 
         let profile: (username: String, nickname: String?)
-        switch provider {
-        case .bangumi:
-            profile = try await fetchBangumiViewer(accessToken: trimmed)
-        case .anilist:
-            profile = try await fetchAniListViewer(accessToken: trimmed)
+        do {
+            switch provider {
+            case .bangumi:
+                profile = try await fetchBangumiViewer(accessToken: trimmed)
+            case .anilist:
+                profile = try await fetchAniListViewer(accessToken: trimmed)
+            }
+        } catch {
+            // 不记录令牌本身；错误描述只含 HTTP 状态或网络错误
+            AppLogger.error(.tracking, "Token 验证失败 provider=\(provider.rawValue) reason=\(error.localizedDescription)", error: error)
+            throw error
         }
+        AppLogger.info(.tracking, "Token 验证通过 provider=\(provider.rawValue) user=\(profile.username)")
 
         let cred = TrackingCredential(
             provider: provider,
@@ -363,7 +394,7 @@ public final class TrackingAuthService: @unchecked Sendable {
             throw TrackingAuthError.invalidResponse("Client ID 不能为空")
         }
 
-        let callbackURL: URL = try await awaitCallback { [self] in
+        let callbackURL: URL = try await awaitCallback(provider: provider) { [self] in
             let anchor = WebAuthPresentationContextProvider()
             let authSession = ASWebAuthenticationSession(
                 url: authURL,
@@ -415,7 +446,7 @@ public final class TrackingAuthService: @unchecked Sendable {
         guard let authURL = Self.buildOAuthAuthorizeURL(provider: provider, clientID: clientID) else {
             throw TrackingAuthError.invalidResponse("Client ID 不能为空")
         }
-        let callbackURL: URL = try await awaitCallback {
+        let callbackURL: URL = try await awaitCallback(provider: provider) {
             openURL(authURL)
             return true
         }
@@ -434,7 +465,28 @@ public final class TrackingAuthService: @unchecked Sendable {
         callbackURL: URL
     ) async throws -> TrackingCredential {
         saveLastUsedClientID(clientID, for: provider)
+        let authorized: TrackingCredential
+        do {
+            authorized = try await finishAuthorization(
+                provider: provider,
+                clientID: clientID,
+                clientSecret: clientSecret,
+                callbackURL: callbackURL
+            )
+        } catch {
+            AppLogger.error(.tracking, "OAuth 授权失败 provider=\(provider.rawValue)", error: error)
+            throw error
+        }
+        AppLogger.info(.tracking, "OAuth 授权成功 provider=\(provider.rawValue) user=\(authorized.username)")
+        return authorized
+    }
 
+    private func finishAuthorization(
+        provider: TrackingProvider,
+        clientID: String,
+        clientSecret: String?,
+        callbackURL: URL
+    ) async throws -> TrackingCredential {
         switch provider {
         case .anilist:
             guard let token = Self.extractAccessTokenFromCallback(callbackURL) else {
