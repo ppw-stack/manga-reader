@@ -48,6 +48,11 @@ struct TrackingSettingsView: View {
         .onAppear {
             reloadState()
         }
+        // 无进行中授权时（例如用户在 Safari 完成 AniList 授权）系统回调直接完成登录，这里刷新账号状态
+        .onReceive(NotificationCenter.default.publisher(for: TrackingAuthService.didSaveCredentialFromIncomingCallback)) { _ in
+            reloadState()
+            statusBanner = "AniList 授权成功。"
+        }
         .sheet(item: $activeAuthProvider) { provider in
             TrackingLoginSheet(provider: provider) { _ in
                 reloadState()
@@ -128,8 +133,10 @@ struct TrackingLoginSheet: View {
     @State private var accessToken = ""
     @State private var clientID = ""
     @State private var clientSecret = ""
+    @State private var manualToken = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack {
@@ -153,7 +160,7 @@ struct TrackingLoginSheet: View {
                     } footer: {
                         Text(provider == .bangumi
                              ? "在网页端访问 next.bgm.tv/demo/access-token 生成个人令牌并粘贴即可。"
-                             : "粘贴 AniList Personal Access Token 后点击验证登录。")
+                             : "粘贴 access_token 即可，也可直接粘贴完整回调链接，会自动提取令牌。")
                     }
                 } else {
                     Section {
@@ -168,7 +175,32 @@ struct TrackingLoginSheet: View {
                     } header: {
                         Text("OAuth 2.0 应用配置")
                     } footer: {
-                        Text("回调地址请配置为：\(TrackingAuthService.redirectURI)")
+                        if provider == .anilist {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Link("在 AniList 开发者设置创建应用 →", destination: TrackingAuthService.anilistAppSettingsURL)
+                                Text("创建应用后把 Redirect URL 填为：\(TrackingAuthService.redirectURI)（无需 Client Secret）。授权通过后会自动返回本应用。")
+                                Button("改用 Safari 打开授权页") { startSystemBrowserAuth() }
+                                    .disabled(isSubmitting || !hasClientID)
+                            }
+                        } else {
+                            Text("回调地址请配置为：\(TrackingAuthService.redirectURI)")
+                        }
+                    }
+                    if provider == .anilist {
+                        Section {
+                            SecureField("粘贴 access_token 或完整回调链接", text: $manualToken)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        } header: {
+                            Text("已拿到 access_token？直接粘贴")
+                        } footer: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("若授权页没有自动返回，可改用 AniList 的 Auth Pin 方式：在应用设置里把 Redirect URL 改为")
+                                Text(TrackingAuthService.anilistAuthPinRedirectURI)
+                                    .font(.system(.caption, design: .monospaced))
+                                Text("授权完成后页面会直接显示 access_token，复制到这里即可。")
+                            }
+                        }
                     }
                 }
 
@@ -187,24 +219,73 @@ struct TrackingLoginSheet: View {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isSubmitting ? "验证中..." : (mode == .personalToken ? "验证登录" : "打开授权页")) {
+                    Button(submitTitle) {
                         submit()
                     }
                     .disabled(isSubmitting || !canSubmit)
                 }
             }
         }
+        .onAppear {
+            // Client ID 非机密，自动回填上次使用过的值
+            if clientID.isEmpty, let saved = TrackingAuthService.shared.loadLastUsedClientID(for: provider) {
+                clientID = saved
+            }
+        }
+    }
+
+    private var hasClientID: Bool {
+        !clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var usesManualToken: Bool {
+        if mode == .personalToken { return false }
+        return provider == .anilist && TrackingAuthService.extractAccessToken(fromPastedInput: manualToken) != nil
+    }
+
+    private var submitTitle: String {
+        if isSubmitting { return "验证中..." }
+        if mode == .personalToken { return "验证登录" }
+        return usesManualToken ? "验证并保存令牌" : "打开授权页"
     }
 
     private var canSubmit: Bool {
         if mode == .personalToken {
-            return !accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return TrackingAuthService.extractAccessToken(fromPastedInput: accessToken) != nil
         }
-        let hasID = !clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if provider == .anilist, usesManualToken {
+            return true
+        }
+        let hasID = hasClientID
         if provider == .bangumi {
             return hasID && !clientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         return hasID
+    }
+
+    /// 在 Safari 中授权：回调经 URL Scheme 唤起 App，由 TrackingAuthService.handleIncomingCallback 交回此处等待的续体
+    private func startSystemBrowserAuth() {
+        guard TrackingAuthService.buildOAuthAuthorizeURL(provider: provider, clientID: clientID) != nil else { return }
+        isSubmitting = true
+        errorMessage = nil
+        Task {
+            do {
+                let cred = try await TrackingAuthService.shared.authorizeWithSystemBrowser(
+                    provider: provider,
+                    clientID: clientID
+                ) { url in openURL(url) }
+                await MainActor.run {
+                    isSubmitting = false
+                    onAuthorized(cred)
+                    dismiss()
+                }
+            } catch {
+                await MainActor.run {
+                    isSubmitting = false
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
     }
 
     private func submit() {
@@ -217,6 +298,13 @@ struct TrackingLoginSheet: View {
                     cred = try await TrackingAuthService.shared.verifyAndSaveToken(
                         provider: provider,
                         accessToken: accessToken
+                    )
+                } else if usesManualToken {
+                    let token = TrackingAuthService.extractAccessToken(fromPastedInput: manualToken) ?? ""
+                    cred = try await TrackingAuthService.shared.verifyAndSaveToken(
+                        provider: provider,
+                        accessToken: token,
+                        clientID: hasClientID ? clientID : nil
                     )
                 } else {
                     #if canImport(UIKit)

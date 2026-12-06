@@ -83,19 +83,145 @@ public enum TrackingAuthError: Error, LocalizedError {
     }
 }
 
+/// 追踪凭证的 Keychain 存储抽象（KeychainService 为生产实现；单元测试注入内存实现）
+public protocol TrackingSecretStore: Sendable {
+    func saveSecret(_ secret: String, forAccount account: String) throws
+    func loadSecret(forAccount account: String) -> String?
+    func deleteSecret(forAccount account: String)
+}
+
+extension KeychainService: TrackingSecretStore {}
+
+/// 系统通过 URL Scheme 唤起 App 投递 OAuth 回调时的处理结果
+public enum IncomingTrackingCallbackResult: Equatable, Sendable {
+    case ignored                              // 非追踪回调，或没有可直接使用的令牌
+    case resumedPendingSession                // 已交还给进行中的网页授权
+    case credentialSaved(TrackingCredential)  // 无进行中授权时直接完成 AniList 登录
+    case failed(String)
+}
+
 /// Bangumi / AniList 第三方认证服务（个人 Access Token + ASWebAuthenticationSession OAuth 2.0 + Keychain 强制加密存储）
 public final class TrackingAuthService: @unchecked Sendable {
     public static let shared = TrackingAuthService()
     public static let callbackScheme = "mangareader"
+    /// 系统唤起 App 时可接受的回调 scheme（Info.plist 同时注册了新旧两个品牌 scheme）
+    public static let callbackSchemes: Set<String> = ["mangareader", "taka"]
     public static let redirectURI = "mangareader://oauth/tracking"
     public static let userAgent = "Taka-iOS/1.0 (https://github.com/ppw-stack/taka)"
 
-    private let session: URLSession
-    private let keychain: KeychainService
+    /// AniList 开发者应用设置页：创建应用并登记 Redirect URL
+    public static let anilistAppSettingsURL = URL(string: "https://anilist.co/settings/developer/apps")!
+    /// AniList Auth Pin：把应用 Redirect URL 设为此地址后，授权页会直接显示 access_token 供手动复制
+    public static let anilistAuthPinRedirectURI = "https://anilist.co/api/v2/oauth/pin"
+    /// 无进行中授权会话时，系统回调直接完成登录所发出的通知（object 为 TrackingCredential）
+    public static let didSaveCredentialFromIncomingCallback = Notification.Name("com.mangareader.tracking.didSaveCredentialFromIncomingCallback")
 
-    public init(session: URLSession = .shared, keychain: KeychainService = .shared) {
+    private static let callbackTimeout: TimeInterval = 10 * 60
+
+    private let session: URLSession
+    private let keychain: any TrackingSecretStore
+    private let defaults: UserDefaults
+    private let pendingLock = NSLock()
+    private var pendingCallback: CheckedContinuation<URL, Error>?   // 由 pendingLock 保护
+
+    public init(
+        session: URLSession = .shared,
+        keychain: any TrackingSecretStore = KeychainService.shared,
+        defaults: UserDefaults = .standard
+    ) {
         self.session = session
         self.keychain = keychain
+        self.defaults = defaults
+    }
+
+    // MARK: - Client ID 记忆（Client ID 非机密，可存 UserDefaults；Client Secret 绝不持久化）
+
+    private static func clientIDDefaultsKey(for provider: TrackingProvider) -> String {
+        "com.mangareader.tracking.\(provider.rawValue).clientID"
+    }
+
+    public func saveLastUsedClientID(_ clientID: String, for provider: TrackingProvider) {
+        let trimmed = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        defaults.set(trimmed, forKey: Self.clientIDDefaultsKey(for: provider))
+    }
+
+    public func loadLastUsedClientID(for provider: TrackingProvider) -> String? {
+        defaults.string(forKey: Self.clientIDDefaultsKey(for: provider))
+    }
+
+    // MARK: - 回调路由（ASWebAuthenticationSession 拦截 与 系统 onOpenURL 兜底 共用）
+
+    private func beginPendingCallback(_ continuation: CheckedContinuation<URL, Error>) {
+        pendingLock.lock(); defer { pendingLock.unlock() }
+        pendingCallback = continuation
+    }
+
+    private func hasPendingCallback() -> Bool {
+        pendingLock.lock(); defer { pendingLock.unlock() }
+        return pendingCallback != nil
+    }
+
+    /// 仅供单元测试同步「等待中的回调已登记」这一时刻
+    var hasPendingCallbackForTesting: Bool { hasPendingCallback() }
+
+    /// 仅当仍有等待中的回调时才恢复，保证续体只被恢复一次（会话拦截与系统回调可能同时到达）。
+    private func finishPendingCallback(with result: Result<URL, Error>) {
+        pendingLock.lock()
+        let continuation = pendingCallback
+        pendingCallback = nil
+        pendingLock.unlock()
+        continuation?.resume(with: result)
+    }
+
+    /// 等待 OAuth 回调：`start` 返回 false 表示授权页无法打开。超时按取消处理。
+    @MainActor
+    func awaitCallback(start: () -> Bool) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            beginPendingCallback(continuation)
+            guard start() else {
+                finishPendingCallback(with: .failure(TrackingAuthError.invalidResponse("无法打开授权页，请稍后重试")))
+                return
+            }
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(Self.callbackTimeout * 1_000_000_000))
+                self?.finishPendingCallback(with: .failure(TrackingAuthError.oauthCancelled))
+            }
+        }
+    }
+
+    /// 处理系统通过 URL Scheme 唤起 App 的 OAuth 回调。
+    /// - 有进行中的网页授权：把回调交给它（兜底 ASWebAuthenticationSession 未能拦截的情况，或在 Safari 中完成授权）。
+    /// - 没有进行中的授权：AniList 隐式授权回调自带 access_token，直接验证并保存，随后发出 `didSaveCredentialFromIncomingCallback`。
+    public func handleIncomingCallback(_ url: URL) async -> IncomingTrackingCallbackResult {
+        guard let scheme = url.scheme?.lowercased(), Self.callbackSchemes.contains(scheme) else {
+            return .ignored
+        }
+        if hasPendingCallback() {
+            finishPendingCallback(with: .success(url))
+            #if canImport(UIKit)
+            Task { @MainActor in WebAuthSessionHolder.shared.cancelIfActive() }
+            #endif
+            return .resumedPendingSession
+        }
+
+        // Bangumi 回调只有授权码，必须配合 Client Secret 换取令牌，无法脱离进行中的授权完成。
+        guard let token = Self.extractAccessTokenFromCallback(url) else {
+            return .ignored
+        }
+        do {
+            let credential = try await verifyAndSaveToken(
+                provider: .anilist,
+                accessToken: token,
+                clientID: loadLastUsedClientID(for: .anilist)
+            )
+            await MainActor.run {
+                NotificationCenter.default.post(name: Self.didSaveCredentialFromIncomingCallback, object: credential)
+            }
+            return .credentialSaved(credential)
+        } catch {
+            return .failed(error.localizedDescription)
+        }
     }
 
     // MARK: - Keychain Persistence (严禁写入 SwiftData / UserDefaults)
@@ -235,31 +361,77 @@ public final class TrackingAuthService: @unchecked Sendable {
             throw TrackingAuthError.invalidResponse("Client ID 不能为空")
         }
 
-        let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
+        let callbackURL: URL = try await awaitCallback { [self] in
             let anchor = WebAuthPresentationContextProvider()
             let authSession = ASWebAuthenticationSession(
                 url: authURL,
                 callbackURLScheme: Self.callbackScheme
             ) { url, error in
                 _ = anchor
+                // 仅当回调尚未被系统 onOpenURL 兜底路径接管时才恢复，避免重复恢复
+                guard hasPendingCallback() else { return }
+
                 if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
-                    continuation.resume(throwing: TrackingAuthError.oauthCancelled)
+                    finishPendingCallback(with: .failure(TrackingAuthError.oauthCancelled))
                     return
                 }
                 if let error {
-                    continuation.resume(throwing: error)
+                    finishPendingCallback(with: .failure(error))
                     return
                 }
                 guard let url else {
-                    continuation.resume(throwing: TrackingAuthError.missingOAuthCallbackToken)
+                    finishPendingCallback(with: .failure(TrackingAuthError.missingOAuthCallbackToken))
                     return
                 }
-                continuation.resume(returning: url)
+                finishPendingCallback(with: .success(url))
             }
             authSession.presentationContextProvider = anchor
             authSession.prefersEphemeralWebBrowserSession = false
-            authSession.start()
+            // 会话必须被强引用持有到授权结束，否则会被释放并立即取消
+            WebAuthSessionHolder.shared.session = authSession
+            let started = authSession.start()
+            if !started { WebAuthSessionHolder.shared.session = nil }
+            return started
         }
+        defer { WebAuthSessionHolder.shared.cancelIfActive() }
+
+        return try await completeAuthorization(
+            provider: provider,
+            clientID: clientID,
+            clientSecret: clientSecret,
+            callbackURL: callbackURL
+        )
+    }
+
+    /// 在系统浏览器（Safari）中打开授权页；回调经 URL Scheme 唤起 App，由 `handleIncomingCallback` 投递。
+    @MainActor
+    public func authorizeWithSystemBrowser(
+        provider: TrackingProvider,
+        clientID: String,
+        openURL: (URL) -> Void
+    ) async throws -> TrackingCredential {
+        guard let authURL = Self.buildOAuthAuthorizeURL(provider: provider, clientID: clientID) else {
+            throw TrackingAuthError.invalidResponse("Client ID 不能为空")
+        }
+        let callbackURL: URL = try await awaitCallback {
+            openURL(authURL)
+            return true
+        }
+        return try await completeAuthorization(
+            provider: provider,
+            clientID: clientID,
+            clientSecret: nil,
+            callbackURL: callbackURL
+        )
+    }
+
+    private func completeAuthorization(
+        provider: TrackingProvider,
+        clientID: String,
+        clientSecret: String?,
+        callbackURL: URL
+    ) async throws -> TrackingCredential {
+        saveLastUsedClientID(clientID, for: provider)
 
         switch provider {
         case .anilist:
@@ -305,12 +477,42 @@ public final class TrackingAuthService: @unchecked Sendable {
             for pair in fragment.split(separator: "&") {
                 let kv = pair.split(separator: "=", maxSplits: 1)
                 if kv.count == 2 && kv[0] == "access_token" {
-                    return String(kv[1]).removingPercentEncoding ?? String(kv[1])
+                    return decodeTokenParameter(String(kv[1]))
                 }
             }
         }
         return URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "access_token" })?.value
+            .queryItems?.first(where: { $0.name == "access_token" })?.value.flatMap(decodeTokenParameter)
+    }
+
+    /// 解析用户手动粘贴的内容：完整回调链接、URL 片段（`access_token=...&token_type=Bearer`）或裸 access_token。
+    public static func extractAccessToken(fromPastedInput input: String) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        if trimmed.lowercased().contains("access_token=") {
+            if let url = URL(string: trimmed), let token = extractAccessTokenFromCallback(url) {
+                return token
+            }
+            for pair in trimmed.split(whereSeparator: { $0 == "&" || $0 == "?" || $0 == "#" }) {
+                let kv = pair.split(separator: "=", maxSplits: 1)
+                if kv.count == 2, kv[0].lowercased().hasSuffix("access_token") {
+                    return decodeTokenParameter(String(kv[1]))
+                }
+            }
+            return nil
+        }
+
+        // 裸令牌：不应包含空白、URL 结构或查询串符号
+        if trimmed.contains(where: { $0.isWhitespace }) || trimmed.contains("://") || trimmed.contains("=") {
+            return nil
+        }
+        return trimmed
+    }
+
+    private static func decodeTokenParameter(_ raw: String) -> String? {
+        let decoded = raw.removingPercentEncoding ?? raw
+        return decoded.isEmpty ? nil : decoded
     }
 
     // MARK: - Internal API Calls
@@ -418,6 +620,18 @@ public final class TrackingAuthService: @unchecked Sendable {
 }
 
 #if canImport(UIKit)
+/// 强引用持有进行中的网页授权会话（ASWebAuthenticationSession 被释放即被系统取消）
+@MainActor
+final class WebAuthSessionHolder {
+    static let shared = WebAuthSessionHolder()
+    var session: ASWebAuthenticationSession?
+
+    func cancelIfActive() {
+        session?.cancel()
+        session = nil
+    }
+}
+
 @MainActor
 private final class WebAuthPresentationContextProvider: NSObject, ASWebAuthenticationPresentationContextProviding {
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {

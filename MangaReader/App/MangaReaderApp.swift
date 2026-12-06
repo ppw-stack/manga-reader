@@ -49,6 +49,10 @@ struct MangaReaderApp: App {
                 ZStack {
                     MainTabView()
                         .environment(readerSettings)
+                        // Bangumi / AniList OAuth 经 URL Scheme 唤起 App 时的回调入口
+                        .onOpenURL { url in
+                            Task { await TrackingAuthService.shared.handleIncomingCallback(url) }
+                        }
                         .onAppear {
                             SampleLibrarySeeder.removeLegacyMockDataIfNeeded(context: sharedModelContainer.mainContext)
                             Self.repairSandboxPathsIfNeeded(context: sharedModelContainer.mainContext)
