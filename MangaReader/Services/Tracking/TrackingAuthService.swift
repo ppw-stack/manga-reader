@@ -100,7 +100,7 @@ public enum IncomingTrackingCallbackResult: Equatable, Sendable {
     case failed(String)
 }
 
-/// Bangumi / AniList 第三方认证服务（个人 Access Token + ASWebAuthenticationSession OAuth 2.0 + Keychain 强制加密存储）
+/// Bangumi / AniList 第三方认证服务（ASWebAuthenticationSession OAuth 2.0 + AniList Auth Pin 手动令牌 + Keychain 强制加密存储）
 public final class TrackingAuthService: @unchecked Sendable {
     public static let shared = TrackingAuthService()
     public static let callbackScheme = "mangareader"
@@ -111,6 +111,8 @@ public final class TrackingAuthService: @unchecked Sendable {
 
     /// AniList 开发者应用设置页：创建应用并登记 Redirect URL
     public static let anilistAppSettingsURL = URL(string: "https://anilist.co/settings/developer/apps")!
+    /// Bangumi 开发者平台：创建应用并获取 App ID / App Secret
+    public static let bangumiAppSettingsURL = URL(string: "https://bgm.tv/dev/apps")!
     /// AniList Auth Pin：把应用 Redirect URL 设为此地址后，授权页会直接显示 access_token 供手动复制
     public static let anilistAuthPinRedirectURI = "https://anilist.co/api/v2/oauth/pin"
     /// 无进行中授权会话时，系统回调直接完成登录所发出的通知（object 为 TrackingCredential）
@@ -244,7 +246,7 @@ public final class TrackingAuthService: @unchecked Sendable {
         TrackingProvider.allCases.filter { loadCredential(for: $0) != nil }.count
     }
 
-    // MARK: - Personal Access Token Verification
+    // MARK: - Token Verification（AniList Auth Pin 手动粘贴 / OAuth 回调令牌校验后写入 Keychain）
 
     public func verifyAndSaveToken(
         provider: TrackingProvider,

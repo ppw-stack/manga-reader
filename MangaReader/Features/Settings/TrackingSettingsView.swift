@@ -18,7 +18,7 @@ struct TrackingSettingsView: View {
             } header: {
                 Text("已授权账号（令牌加密存于 Keychain）")
             } footer: {
-                Text("支持个人 Access Token（免配置）或标准 OAuth 2.0 网页授权。无痕模式与隐私书架严禁上报任何进度。")
+                Text("通过标准 OAuth 2.0 网页授权登录，令牌加密存于 Keychain。无痕模式与隐私书架严禁上报任何进度。")
             }
 
             Section("离线待同步队列") {
@@ -118,19 +118,12 @@ struct TrackingSettingsView: View {
     }
 }
 
-/// 单个平台的双模式登录弹窗（个人 Token / ASWebAuthenticationSession OAuth 2.0）
+/// 单个平台的 OAuth 2.0 登录弹窗（网页授权 / Safari 授权 / AniList Auth Pin 手动粘贴令牌）
 struct TrackingLoginSheet: View {
     @Environment(\.dismiss) private var dismiss
     let provider: TrackingProvider
     let onAuthorized: (TrackingCredential) -> Void
 
-    private enum LoginMode: String, CaseIterable {
-        case personalToken = "个人 Token"
-        case oauth = "OAuth 2.0"
-    }
-
-    @State private var mode: LoginMode = .personalToken
-    @State private var accessToken = ""
     @State private var clientID = ""
     @State private var clientSecret = ""
     @State private var manualToken = ""
@@ -142,64 +135,44 @@ struct TrackingLoginSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("授权方式", selection: $mode) {
-                        ForEach(LoginMode.allCases, id: \.self) { m in
-                            Text(m.rawValue).tag(m)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                if mode == .personalToken {
-                    Section {
-                        SecureField("粘贴 \(provider.displayName) Access Token", text: $accessToken)
+                    TextField("Client ID", text: $clientID)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if provider == .bangumi {
+                        SecureField("Client Secret", text: $clientSecret)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                    } header: {
-                        Text("个人访问令牌")
-                    } footer: {
-                        Text(provider == .bangumi
-                             ? "在网页端访问 next.bgm.tv/demo/access-token 生成个人令牌并粘贴即可。"
-                             : "粘贴 access_token 即可，也可直接粘贴完整回调链接，会自动提取令牌。")
                     }
-                } else {
-                    Section {
-                        TextField("Client ID", text: $clientID)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        if provider == .bangumi {
-                            SecureField("Client Secret", text: $clientSecret)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        }
-                    } header: {
-                        Text("OAuth 2.0 应用配置")
-                    } footer: {
-                        if provider == .anilist {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Link("在 AniList 开发者设置创建应用 →", destination: TrackingAuthService.anilistAppSettingsURL)
-                                Text("创建应用后把 Redirect URL 填为：\(TrackingAuthService.redirectURI)（无需 Client Secret）。授权通过后会自动返回本应用。")
-                                Button("改用 Safari 打开授权页") { startSystemBrowserAuth() }
-                                    .disabled(isSubmitting || !hasClientID)
-                            }
-                        } else {
-                            Text("回调地址请配置为：\(TrackingAuthService.redirectURI)")
-                        }
-                    }
+                } header: {
+                    Text("OAuth 2.0 应用配置")
+                } footer: {
                     if provider == .anilist {
-                        Section {
-                            SecureField("粘贴 access_token 或完整回调链接", text: $manualToken)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        } header: {
-                            Text("已拿到 access_token？直接粘贴")
-                        } footer: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("若授权页没有自动返回，可改用 AniList 的 Auth Pin 方式：在应用设置里把 Redirect URL 改为")
-                                Text(TrackingAuthService.anilistAuthPinRedirectURI)
-                                    .font(.system(.caption, design: .monospaced))
-                                Text("授权完成后页面会直接显示 access_token，复制到这里即可。")
-                            }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Link("在 AniList 开发者设置创建应用 →", destination: TrackingAuthService.anilistAppSettingsURL)
+                            Text("创建应用后把 Redirect URL 填为：\(TrackingAuthService.redirectURI)（无需 Client Secret）。授权通过后会自动返回本应用。")
+                            Button("改用 Safari 打开授权页") { startSystemBrowserAuth() }
+                                .disabled(isSubmitting || !hasClientID)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Link("在 Bangumi 开发者平台创建应用 →", destination: TrackingAuthService.bangumiAppSettingsURL)
+                            Text("创建应用后把回调地址填为：\(TrackingAuthService.redirectURI)，并填写应用的 App ID 与 App Secret。")
+                        }
+                    }
+                }
+                if provider == .anilist {
+                    Section {
+                        SecureField("粘贴 access_token 或完整回调链接", text: $manualToken)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } header: {
+                        Text("已拿到 access_token？直接粘贴")
+                    } footer: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("若授权页没有自动返回，可改用 AniList 的 Auth Pin 方式：在应用设置里把 Redirect URL 改为")
+                            Text(TrackingAuthService.anilistAuthPinRedirectURI)
+                                .font(.system(.caption, design: .monospaced))
+                            Text("授权完成后页面会直接显示 access_token，复制到这里即可。")
                         }
                     }
                 }
@@ -239,21 +212,16 @@ struct TrackingLoginSheet: View {
     }
 
     private var usesManualToken: Bool {
-        if mode == .personalToken { return false }
-        return provider == .anilist && TrackingAuthService.extractAccessToken(fromPastedInput: manualToken) != nil
+        provider == .anilist && TrackingAuthService.extractAccessToken(fromPastedInput: manualToken) != nil
     }
 
     private var submitTitle: String {
         if isSubmitting { return "验证中..." }
-        if mode == .personalToken { return "验证登录" }
         return usesManualToken ? "验证并保存令牌" : "打开授权页"
     }
 
     private var canSubmit: Bool {
-        if mode == .personalToken {
-            return TrackingAuthService.extractAccessToken(fromPastedInput: accessToken) != nil
-        }
-        if provider == .anilist, usesManualToken {
+        if usesManualToken {
             return true
         }
         let hasID = hasClientID
@@ -294,12 +262,7 @@ struct TrackingLoginSheet: View {
         Task {
             do {
                 let cred: TrackingCredential
-                if mode == .personalToken {
-                    cred = try await TrackingAuthService.shared.verifyAndSaveToken(
-                        provider: provider,
-                        accessToken: accessToken
-                    )
-                } else if usesManualToken {
+                if usesManualToken {
                     let token = TrackingAuthService.extractAccessToken(fromPastedInput: manualToken) ?? ""
                     cred = try await TrackingAuthService.shared.verifyAndSaveToken(
                         provider: provider,
