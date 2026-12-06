@@ -110,7 +110,8 @@ struct DiagnosticLogsView: View {
                     HStack {
                         Label("上报服务器配置", systemImage: "key.fill")
                         Spacer()
-                        let hasToken = !DiagnosticLogService.shared.loadUploadToken().isEmpty
+                        let hasToken = !uploadToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || !DiagnosticLogService.shared.loadUploadToken().isEmpty
                         Text(hasToken ? "已配置" : "未配置 Token")
                             .font(.caption)
                             .foregroundStyle(hasToken ? ThemeTokens.statusSuccess : ThemeTokens.statusWarning)
@@ -273,9 +274,15 @@ struct DiagnosticLogsView: View {
     }
 
     private func performOneTapUpload() {
-        if DiagnosticLogService.shared.loadUploadToken().isEmpty && !uploadToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            saveUploadConfig()
+        // 始终以输入框当前的地址 / Token 为准：否则用户修正过 Token 后，上报仍会使用 Keychain 里的旧值并导致 401
+        saveUploadConfig()
+        guard !DiagnosticLogService.shared.loadUploadToken().isEmpty else {
+            statusBanner = (true, DiagnosticLogError.missingUploadToken.localizedDescription)
+            isConfigExpanded = true
+            return
         }
+        if statusBanner?.isError == true { return }   // Token 写入 Keychain 失败时不再发起上报
+        configSavedMessage = nil
         isUploading = true
         statusBanner = nil
         let note = userNote
