@@ -1,16 +1,22 @@
 name: Release iOS OTA
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: "发布版本号（例如 1.0.0、1.0.1，会自动同步写入 Info.plist）"
+        description: "发布版本号（例如 1.0.4，必须严格高于线上版本，会自动同步写入 Info.plist）"
         required: true
-        default: "1.0.1"
       release_notes:
         description: "版本更新说明（显示在 SideStore 订阅源中）"
         required: false
-        default: "Taka 自动构建版本"
+        default: ""
+
+concurrency:
+  group: release-ios-ota
+  cancel-in-progress: false
 
 jobs:
   build-and-publish:
@@ -22,8 +28,54 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release version and notes
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTES: ${{ inputs.release_notes }}
+          OTA_BASE_URL: ${{ secrets.OTA_BASE_URL }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "${EVENT_NAME}" = "push" ]; then
+            VERSION="${REF_NAME#v}"
+            TAG_MSG="$(git tag -l --format='%(contents)' "${REF_NAME}" | sed '/^[[:space:]]*$/d' | head -n 1 || true)"
+            NOTES="${TAG_MSG:-Taka ${VERSION} 自动构建版本}"
+          else
+            VERSION="${INPUT_VERSION#v}"
+            NOTES="${INPUT_NOTES:-Taka ${VERSION} 自动构建版本}"
+          fi
+
+          BUILD_NUM="$(python3 -c 'import re; m = re.search(r"CFBundleVersion:\s*\"([^\"]+)\"", open("project.yml").read()); print(m.group(1) if m else "")' || true)"
+          BUILD_NUM="${BUILD_NUM:-${RUN_NUMBER}}"
+
+          LIVE_VER="$(python3 - "${OTA_BASE_URL%/}/source.json" <<'PY'
+          import json, sys, urllib.request
+          try:
+              with urllib.request.urlopen(sys.argv[1], timeout=8) as r:
+                  apps = json.loads(r.read().decode("utf-8")).get("apps") or []
+                  print(apps[0].get("version", "") if apps else "")
+          except Exception:
+              print("")
+          PY
+          )"
+
+          ALREADY_PUBLISHED="false"
+          if [ "${EVENT_NAME}" = "push" ] && [ -n "${LIVE_VER}" ] && [ "${LIVE_VER}" = "${VERSION}" ]; then
+            ALREADY_PUBLISHED="true"
+          fi
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "release_notes=${NOTES}" >> "$GITHUB_OUTPUT"
+          echo "already_published=${ALREADY_PUBLISHED}" >> "$GITHUB_OUTPUT"
 
       - name: Build unsigned IPA and publish to OTA server
+        if: steps.meta.outputs.already_published != 'true'
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_PORT: ${{ secrets.SERVER_PORT }}
@@ -31,21 +83,33 @@ jobs:
           SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
           SERVER_TARGET_DIR: ${{ secrets.SERVER_TARGET_DIR }}
           OTA_BASE_URL: ${{ secrets.OTA_BASE_URL }}
-          RELEASE_NOTES: ${{ inputs.release_notes }}
+          RELEASE_NOTES: ${{ steps.meta.outputs.release_notes }}
         run: |
           chmod +x scripts/build-unsigned-ipa.sh scripts/publish-ota.sh
-          ./scripts/publish-ota.sh "${{ inputs.version }}" "${{ github.run_number }}"
+          ./scripts/publish-ota.sh "${{ steps.meta.outputs.version }}" "${{ steps.meta.outputs.build_number }}"
 
       - name: Write release summary
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+          ALREADY_PUBLISHED: ${{ steps.meta.outputs.already_published }}
           OTA_BASE_URL: ${{ secrets.OTA_BASE_URL }}
         run: |
-          IPA_SIZE=$(stat -f%z "dist-ota/MangaReader-${VERSION}.ipa")
-          {
-            echo "### Taka iOS OTA Release"
-            echo ""
-            echo "- **Version**: \`${VERSION}\` (build \`${GITHUB_RUN_NUMBER}\`)"
-            echo "- **IPA Size**: \`${IPA_SIZE}\` bytes"
-            echo "- **SideStore Source**: \`${OTA_BASE_URL%/}/source.json\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${ALREADY_PUBLISHED}" = "true" ]; then
+            {
+              echo "### Taka iOS OTA Release"
+              echo ""
+              echo "- **Version**: \`${VERSION}\` (build \`${BUILD_NUMBER}\`)"
+              echo "- **Status**: Already published to OTA server (skipped duplicate upload)"
+              echo "- **SideStore Source**: \`${OTA_BASE_URL%/}/source.json\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            IPA_SIZE=$(stat -f%z "dist-ota/MangaReader-${VERSION}.ipa")
+            {
+              echo "### Taka iOS OTA Release"
+              echo ""
+              echo "- **Version**: \`${VERSION}\` (build \`${BUILD_NUMBER}\`)"
+              echo "- **IPA Size**: \`${IPA_SIZE}\` bytes"
+              echo "- **SideStore Source**: \`${OTA_BASE_URL%/}/source.json\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
