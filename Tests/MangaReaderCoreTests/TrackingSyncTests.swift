@@ -62,9 +62,8 @@ final class TrackingSyncTests: XCTestCase {
         XCTAssertEqual(decoded, cred)
         XCTAssertEqual(decoded.displayAccountName, "漫画读者 (@reader)")
 
-        let bgmAuthURL = try XCTUnwrap(TrackingAuthService.buildOAuthAuthorizeURL(provider: .bangumi, clientID: "cid123"))
-        XCTAssertTrue(bgmAuthURL.absoluteString.contains("https://bgm.tv/oauth/authorize"))
-        XCTAssertTrue(bgmAuthURL.absoluteString.contains("client_id=cid123"))
+        // Bangumi 直接使用个人访问令牌，不再构造 OAuth 网页授权地址
+        XCTAssertNil(TrackingAuthService.buildOAuthAuthorizeURL(provider: .bangumi, clientID: "cid123"))
 
         let callback = URL(string: "mangareader://oauth/tracking#access_token=anilist_abc&token_type=Bearer")!
         XCTAssertEqual(TrackingAuthService.extractAccessTokenFromCallback(callback), "anilist_abc")

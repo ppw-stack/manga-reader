@@ -12,7 +12,6 @@ public struct TrackingCredential: Codable, Sendable, Equatable {
     public let username: String
     public let nickname: String?
     public let clientID: String?
-    public let clientSecret: String?
 
     public init(
         provider: TrackingProvider,
@@ -21,8 +20,7 @@ public struct TrackingCredential: Codable, Sendable, Equatable {
         expiresAt: Date? = nil,
         username: String,
         nickname: String? = nil,
-        clientID: String? = nil,
-        clientSecret: String? = nil
+        clientID: String? = nil
     ) {
         self.provider = provider
         self.accessToken = accessToken
@@ -31,7 +29,6 @@ public struct TrackingCredential: Codable, Sendable, Equatable {
         self.username = username
         self.nickname = nickname
         self.clientID = clientID
-        self.clientSecret = clientSecret
     }
 
     public var displayAccountName: String {
@@ -103,7 +100,7 @@ public enum IncomingTrackingCallbackResult: Equatable, Sendable {
     case failed(String)
 }
 
-/// Bangumi / AniList 第三方认证服务（ASWebAuthenticationSession OAuth 2.0 + AniList Auth Pin 手动令牌 + Keychain 强制加密存储）
+/// Bangumi / AniList 第三方认证服务（Bangumi 个人访问令牌 + AniList OAuth 2.0 / Auth Pin + Keychain 强制加密存储）
 public final class TrackingAuthService: @unchecked Sendable {
     public static let shared = TrackingAuthService()
     public static let callbackScheme = "mangareader"
@@ -114,8 +111,8 @@ public final class TrackingAuthService: @unchecked Sendable {
 
     /// AniList 开发者应用设置页：创建应用并登记 Redirect URL
     public static let anilistAppSettingsURL = URL(string: "https://anilist.co/settings/developer/apps")!
-    /// Bangumi 开发者平台：创建应用并获取 App ID / App Secret
-    public static let bangumiAppSettingsURL = URL(string: "https://bgm.tv/dev/apps")!
+    /// Bangumi 个人访问令牌生成页：登录后直接创建 Personal Access Token，无需自建应用
+    public static let bangumiAccessTokenURL = URL(string: "https://next.bgm.tv/demo/access-token")!
     /// AniList Auth Pin：把应用 Redirect URL 设为此地址后，授权页会直接显示 access_token 供手动复制
     public static let anilistAuthPinRedirectURI = "https://anilist.co/api/v2/oauth/pin"
     /// 无进行中授权会话时，系统回调直接完成登录所发出的通知（object 为 TrackingCredential）
@@ -139,7 +136,7 @@ public final class TrackingAuthService: @unchecked Sendable {
         self.defaults = defaults
     }
 
-    // MARK: - Client ID 记忆（Client ID 非机密，可存 UserDefaults；Client Secret 绝不持久化）
+    // MARK: - Client ID 记忆（AniList Client ID 非机密，可存 UserDefaults）
 
     private static func clientIDDefaultsKey(for provider: TrackingProvider) -> String {
         "com.mangareader.tracking.\(provider.rawValue).clientID"
@@ -231,7 +228,7 @@ public final class TrackingAuthService: @unchecked Sendable {
             return .resumedPendingSession
         }
 
-        // Bangumi 回调只有授权码，必须配合 Client Secret 换取令牌，无法脱离进行中的授权完成。
+        // 无进行中授权时，仅处理带 access_token 的隐式授权回调（AniList）
         guard let token = Self.extractAccessTokenFromCallback(url) else {
             AppLogger.warning(.tracking, "收到回调但没有进行中的授权，且不含 access_token，已忽略 callback=\(callbackDesc)")
             return .ignored
@@ -273,15 +270,14 @@ public final class TrackingAuthService: @unchecked Sendable {
         TrackingProvider.allCases.filter { loadCredential(for: $0) != nil }.count
     }
 
-    // MARK: - Token Verification（AniList Auth Pin 手动粘贴 / OAuth 回调令牌校验后写入 Keychain）
+    // MARK: - Token Verification（Bangumi 个人令牌 / AniList Auth Pin 手动粘贴 / OAuth 回调令牌校验后写入 Keychain）
 
     public func verifyAndSaveToken(
         provider: TrackingProvider,
         accessToken: String,
         refreshToken: String? = nil,
         expiresAt: Date? = nil,
-        clientID: String? = nil,
-        clientSecret: String? = nil
+        clientID: String? = nil
     ) async throws -> TrackingCredential {
         let trimmed = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TrackingAuthError.emptyToken }
@@ -311,74 +307,21 @@ public final class TrackingAuthService: @unchecked Sendable {
             expiresAt: expiresAt,
             username: profile.username,
             nickname: profile.nickname,
-            clientID: clientID,
-            clientSecret: clientSecret
+            clientID: clientID
         )
         try saveCredential(cred)
         return cred
     }
 
-    // MARK: - Refresh Token (Bangumi OAuth2)
-
-    @discardableResult
-    public func refreshBangumiTokenIfPossible() async throws -> TrackingCredential {
-        guard let current = loadCredential(for: .bangumi),
-              let refreshToken = current.refreshToken, !refreshToken.isEmpty,
-              let clientID = current.clientID, !clientID.isEmpty,
-              let clientSecret = current.clientSecret, !clientSecret.isEmpty else {
-            throw TrackingAuthError.unauthorized
-        }
-
-        guard let url = URL(string: "https://bgm.tv/oauth/access_token") else {
-            throw TrackingAuthError.invalidResponse("URL 无效")
-        }
-        var req = URLRequest(url: url, timeoutInterval: 15)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        let body: [String: String] = [
-            "grant_type": "refresh_token",
-            "client_id": clientID,
-            "client_secret": clientSecret,
-            "refresh_token": refreshToken,
-            "redirect_uri": Self.redirectURI
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, resp) = try await session.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw TrackingAuthError.unauthorized
-        }
-        let dto = try JSONDecoder().decode(BangumiTokenExchangeDTO.self, from: data)
-        let expiresAt = dto.expires_in.map { Date().addingTimeInterval(TimeInterval($0)) }
-        let updated = TrackingCredential(
-            provider: .bangumi,
-            accessToken: dto.access_token,
-            refreshToken: dto.refresh_token ?? refreshToken,
-            expiresAt: expiresAt,
-            username: current.username,
-            nickname: current.nickname,
-            clientID: clientID,
-            clientSecret: clientSecret
-        )
-        try saveCredential(updated)
-        return updated
-    }
-
-    // MARK: - ASWebAuthenticationSession OAuth 2.0
+    // MARK: - ASWebAuthenticationSession OAuth 2.0 (AniList)
 
     public static func buildOAuthAuthorizeURL(provider: TrackingProvider, clientID: String) -> URL? {
         let trimmedID = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedID.isEmpty else { return nil }
         switch provider {
         case .bangumi:
-            var comps = URLComponents(string: "https://bgm.tv/oauth/authorize")
-            comps?.queryItems = [
-                URLQueryItem(name: "client_id", value: trimmedID),
-                URLQueryItem(name: "response_type", value: "code"),
-                URLQueryItem(name: "redirect_uri", value: redirectURI)
-            ]
-            return comps?.url
+            // Bangumi 直接使用个人访问令牌（Personal Access Token），不走自建 OAuth 应用流程
+            return nil
         case .anilist:
             var comps = URLComponents(string: "https://anilist.co/api/v2/oauth/authorize")
             comps?.queryItems = [
@@ -393,8 +336,7 @@ public final class TrackingAuthService: @unchecked Sendable {
     @MainActor
     public func authorizeWithWebSession(
         provider: TrackingProvider,
-        clientID: String,
-        clientSecret: String? = nil
+        clientID: String
     ) async throws -> TrackingCredential {
         guard let authURL = Self.buildOAuthAuthorizeURL(provider: provider, clientID: clientID) else {
             throw TrackingAuthError.invalidResponse("Client ID 不能为空")
@@ -437,7 +379,6 @@ public final class TrackingAuthService: @unchecked Sendable {
         return try await completeAuthorization(
             provider: provider,
             clientID: clientID,
-            clientSecret: clientSecret,
             callbackURL: callbackURL
         )
     }
@@ -459,7 +400,6 @@ public final class TrackingAuthService: @unchecked Sendable {
         return try await completeAuthorization(
             provider: provider,
             clientID: clientID,
-            clientSecret: nil,
             callbackURL: callbackURL
         )
     }
@@ -467,7 +407,6 @@ public final class TrackingAuthService: @unchecked Sendable {
     private func completeAuthorization(
         provider: TrackingProvider,
         clientID: String,
-        clientSecret: String?,
         callbackURL: URL
     ) async throws -> TrackingCredential {
         saveLastUsedClientID(clientID, for: provider)
@@ -476,7 +415,6 @@ public final class TrackingAuthService: @unchecked Sendable {
             authorized = try await finishAuthorization(
                 provider: provider,
                 clientID: clientID,
-                clientSecret: clientSecret,
                 callbackURL: callbackURL
             )
         } catch {
@@ -490,7 +428,6 @@ public final class TrackingAuthService: @unchecked Sendable {
     private func finishAuthorization(
         provider: TrackingProvider,
         clientID: String,
-        clientSecret: String?,
         callbackURL: URL
     ) async throws -> TrackingCredential {
         switch provider {
@@ -505,29 +442,7 @@ public final class TrackingAuthService: @unchecked Sendable {
             )
 
         case .bangumi:
-            guard let code = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?
-                .queryItems?.first(where: { $0.name == "code" })?.value,
-                  !code.isEmpty else {
-                throw TrackingAuthError.missingOAuthCallbackToken
-            }
-            let secret = (clientSecret ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !secret.isEmpty else {
-                throw TrackingAuthError.invalidResponse("Bangumi OAuth 需要填写 Client Secret")
-            }
-            let exchanged = try await exchangeBangumiCode(
-                code: code,
-                clientID: clientID.trimmingCharacters(in: .whitespacesAndNewlines),
-                clientSecret: secret
-            )
-            let expiresAt = exchanged.expires_in.map { Date().addingTimeInterval(TimeInterval($0)) }
-            return try await verifyAndSaveToken(
-                provider: .bangumi,
-                accessToken: exchanged.access_token,
-                refreshToken: exchanged.refresh_token,
-                expiresAt: expiresAt,
-                clientID: clientID,
-                clientSecret: secret
-            )
+            throw TrackingAuthError.invalidResponse("Bangumi 请使用个人访问令牌登录")
         }
     }
     #endif
@@ -586,12 +501,6 @@ public final class TrackingAuthService: @unchecked Sendable {
         let username: String?
         let nickname: String?
         let id: Int?
-    }
-
-    private struct BangumiTokenExchangeDTO: Decodable {
-        let access_token: String
-        let refresh_token: String?
-        let expires_in: Int?
     }
 
     private func fetchBangumiViewer(accessToken: String) async throws -> (String, String?) {
@@ -657,30 +566,6 @@ public final class TrackingAuthService: @unchecked Sendable {
             throw TrackingAuthError.unauthorized
         }
         return (name, nil)
-    }
-
-    private func exchangeBangumiCode(code: String, clientID: String, clientSecret: String) async throws -> BangumiTokenExchangeDTO {
-        guard let url = URL(string: "https://bgm.tv/oauth/access_token") else {
-            throw TrackingAuthError.invalidResponse("URL 无效")
-        }
-        var req = URLRequest(url: url, timeoutInterval: 15)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        let body: [String: String] = [
-            "grant_type": "authorization_code",
-            "client_id": clientID,
-            "client_secret": clientSecret,
-            "code": code,
-            "redirect_uri": Self.redirectURI
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, resp) = try await session.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw TrackingAuthError.unauthorized
-        }
-        return try JSONDecoder().decode(BangumiTokenExchangeDTO.self, from: data)
     }
 }
 

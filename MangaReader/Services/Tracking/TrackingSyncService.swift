@@ -131,7 +131,7 @@ public final class TrackingSyncService: @unchecked Sendable {
         return (count, allRead)
     }
 
-    /// 同步单个绑定到远端（带隐私守卫、防倒退校验、Token 静默刷新与失败自动入队）
+    /// 同步单个绑定到远端（带隐私守卫、防倒退校验与失败自动入队）
     public func syncBinding(
         provider: TrackingProvider,
         subjectID: String,
@@ -158,7 +158,7 @@ public final class TrackingSyncService: @unchecked Sendable {
             }
 
             // 3. 推送本地进度到远端
-            try await pushProgressWithRetry(
+            try await pushProgress(
                 provider: provider,
                 subjectID: subjectID,
                 progress: localProgress,
@@ -298,33 +298,6 @@ public final class TrackingSyncService: @unchecked Sendable {
                 throw TrackingAuthError.httpError((resp as? HTTPURLResponse)?.statusCode ?? 500)
             }
             return Self.parseAniListMediaProgress(from: data)
-        }
-    }
-
-    private func pushProgressWithRetry(
-        provider: TrackingProvider,
-        subjectID: String,
-        progress: Int,
-        isCompleted: Bool,
-        credential: TrackingCredential
-    ) async throws {
-        do {
-            try await pushProgress(
-                provider: provider,
-                subjectID: subjectID,
-                progress: progress,
-                isCompleted: isCompleted,
-                credential: credential
-            )
-        } catch TrackingAuthError.unauthorized where provider == .bangumi {
-            let refreshed = try await authService.refreshBangumiTokenIfPossible()
-            try await pushProgress(
-                provider: provider,
-                subjectID: subjectID,
-                progress: progress,
-                isCompleted: isCompleted,
-                credential: refreshed
-            )
         }
     }
 

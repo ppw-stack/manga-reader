@@ -152,9 +152,37 @@ final class TrackingAuthCallbackTests: XCTestCase {
         XCTAssertEqual(cred.clientID, "777")
         XCTAssertEqual(service.loadCredential(for: .anilist), cred)
 
-        // Bangumi 回调只有授权码，脱离进行中的授权无法换取令牌
+        // 无 access_token 的回调会被忽略
         let bangumi = await service.handleIncomingCallback(URL(string: "mangareader://oauth/tracking?code=abc")!)
         XCTAssertEqual(bangumi, .ignored)
+    }
+
+    func testBangumiPersonalAccessTokenVerificationAndSave() async throws {
+        MockTrackingAuthURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://api.bgm.tv/v0/me")
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer bgm_pat_secret_123")
+            let response = HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"id":1001,"username":"bgm_reader","nickname":"番组读者"}"#.utf8))
+        }
+        defer { MockTrackingAuthURLProtocol.handler = nil }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockTrackingAuthURLProtocol.self]
+        let store = InMemorySecretStore()
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let service = TrackingAuthService(session: URLSession(configuration: configuration), keychain: store, defaults: defaults)
+
+        let cred = try await service.verifyAndSaveToken(provider: .bangumi, accessToken: "  bgm_pat_secret_123 \n")
+        XCTAssertEqual(cred.provider, .bangumi)
+        XCTAssertEqual(cred.accessToken, "bgm_pat_secret_123")
+        XCTAssertEqual(cred.username, "bgm_reader")
+        XCTAssertEqual(cred.nickname, "番组读者")
+        XCTAssertNil(cred.clientID)
+        XCTAssertEqual(service.loadCredential(for: .bangumi), cred)
+        XCTAssertEqual(TrackingAuthService.bangumiAccessTokenURL.absoluteString, "https://next.bgm.tv/demo/access-token")
+        XCTAssertNil(TrackingAuthService.buildOAuthAuthorizeURL(provider: .bangumi, clientID: "any"))
     }
 
     func testIncomingCallbackIgnoresUnrelatedURLsAndInvalidTokens() async throws {

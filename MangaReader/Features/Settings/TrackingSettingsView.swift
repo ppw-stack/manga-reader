@@ -18,7 +18,7 @@ struct TrackingSettingsView: View {
             } header: {
                 Text("已授权账号（令牌加密存于 Keychain）")
             } footer: {
-                Text("通过标准 OAuth 2.0 网页授权登录，令牌加密存于 Keychain。无痕模式与隐私书架严禁上报任何进度。")
+                Text("Bangumi 使用个人访问令牌登录，AniList 支持 OAuth 2.0 网页授权或手动令牌，凭证均加密存于 Keychain。无痕模式与隐私书架严禁上报任何进度。")
             }
 
             Section("离线待同步队列") {
@@ -118,14 +118,13 @@ struct TrackingSettingsView: View {
     }
 }
 
-/// 单个平台的 OAuth 2.0 登录弹窗（网页授权 / Safari 授权 / AniList Auth Pin 手动粘贴令牌）
+/// 单个平台的登录弹窗（Bangumi 个人访问令牌 / AniList OAuth 2.0 网页授权或 Auth Pin 手动粘贴令牌）
 struct TrackingLoginSheet: View {
     @Environment(\.dismiss) private var dismiss
     let provider: TrackingProvider
     let onAuthorized: (TrackingCredential) -> Void
 
     @State private var clientID = ""
-    @State private var clientSecret = ""
     @State private var manualToken = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
@@ -134,33 +133,34 @@ struct TrackingLoginSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Client ID", text: $clientID)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if provider == .bangumi {
-                        SecureField("Client Secret", text: $clientSecret)
+                if provider == .bangumi {
+                    Section {
+                        SecureField("粘贴 Bangumi 个人访问令牌", text: $manualToken)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                    } header: {
+                        Text("Bangumi 个人访问令牌")
+                    } footer: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Link("前往 Bangumi 生成个人令牌 →", destination: TrackingAuthService.bangumiAccessTokenURL)
+                            Text("登录后创建一个新的 Access Token 并粘贴到上方即可，无需自建开发者应用。令牌将加密保存在系统 Keychain 中。")
+                        }
                     }
-                } header: {
-                    Text("OAuth 2.0 应用配置")
-                } footer: {
-                    if provider == .anilist {
+                } else {
+                    Section {
+                        TextField("Client ID", text: $clientID)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } header: {
+                        Text("OAuth 2.0 应用配置")
+                    } footer: {
                         VStack(alignment: .leading, spacing: 6) {
                             Link("在 AniList 开发者设置创建应用 →", destination: TrackingAuthService.anilistAppSettingsURL)
                             Text("创建应用后把 Redirect URL 填为：\(TrackingAuthService.redirectURI)（无需 Client Secret）。授权通过后会自动返回本应用。")
                             Button("改用 Safari 打开授权页") { startSystemBrowserAuth() }
                                 .disabled(isSubmitting || !hasClientID)
                         }
-                    } else {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Link("在 Bangumi 开发者平台创建应用 →", destination: TrackingAuthService.bangumiAppSettingsURL)
-                            Text("创建应用后把回调地址填为：\(TrackingAuthService.redirectURI)，并填写应用的 App ID 与 App Secret。")
-                        }
                     }
-                }
-                if provider == .anilist {
                     Section {
                         SecureField("粘贴 access_token 或完整回调链接", text: $manualToken)
                             .textInputAutocapitalization(.never)
@@ -201,8 +201,10 @@ struct TrackingLoginSheet: View {
             }
         }
         .onAppear {
-            // Client ID 非机密，自动回填上次使用过的值
-            if clientID.isEmpty, let saved = TrackingAuthService.shared.loadLastUsedClientID(for: provider) {
+            // AniList Client ID 非机密，自动回填上次使用过的值
+            if provider == .anilist,
+               clientID.isEmpty,
+               let saved = TrackingAuthService.shared.loadLastUsedClientID(for: provider) {
                 clientID = saved
             }
         }
@@ -212,8 +214,12 @@ struct TrackingLoginSheet: View {
         !clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var extractedManualToken: String? {
+        TrackingAuthService.extractAccessToken(fromPastedInput: manualToken)
+    }
+
     private var usesManualToken: Bool {
-        provider == .anilist && TrackingAuthService.extractAccessToken(fromPastedInput: manualToken) != nil
+        provider == .bangumi || extractedManualToken != nil
     }
 
     private var submitTitle: String {
@@ -222,14 +228,10 @@ struct TrackingLoginSheet: View {
     }
 
     private var canSubmit: Bool {
-        if usesManualToken {
-            return true
-        }
-        let hasID = hasClientID
         if provider == .bangumi {
-            return hasID && !clientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return extractedManualToken != nil
         }
-        return hasID
+        return extractedManualToken != nil || hasClientID
     }
 
     /// 在 Safari 中授权：回调经 URL Scheme 唤起 App，由 TrackingAuthService.handleIncomingCallback 交回此处等待的续体
@@ -264,18 +266,17 @@ struct TrackingLoginSheet: View {
             do {
                 let cred: TrackingCredential
                 if usesManualToken {
-                    let token = TrackingAuthService.extractAccessToken(fromPastedInput: manualToken) ?? ""
+                    let token = extractedManualToken ?? ""
                     cred = try await TrackingAuthService.shared.verifyAndSaveToken(
                         provider: provider,
                         accessToken: token,
-                        clientID: hasClientID ? clientID : nil
+                        clientID: provider == .anilist && hasClientID ? clientID : nil
                     )
                 } else {
                     #if canImport(UIKit)
                     cred = try await TrackingAuthService.shared.authorizeWithWebSession(
                         provider: provider,
-                        clientID: clientID,
-                        clientSecret: clientSecret.isEmpty ? nil : clientSecret
+                        clientID: clientID
                     )
                     #else
                     throw TrackingAuthError.invalidResponse("当前平台不支持网页 OAuth")
