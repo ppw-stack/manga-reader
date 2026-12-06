@@ -31,12 +31,93 @@ if [[ -z "${VERSION}" ]]; then
   exit 1
 fi
 
+if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Error: VERSION must follow SemVer X.Y.Z (got '${VERSION}')." >&2
+  exit 1
+fi
+
 for var in SERVER_HOST SERVER_USER SERVER_TARGET_DIR OTA_BASE_URL; do
   if [[ -z "${!var:-}" ]]; then
     echo "Error: Missing required environment variable: ${var}" >&2
     exit 1
   fi
 done
+
+# Guard 1: require clean working tree and synced main branch for local releases
+if [[ "${ALLOW_DIRTY:-0}" != "1" ]]; then
+  if [[ -n "$(git status --porcelain)" ]]; then
+    echo "Error: 工作区存在未提交改动，禁止直接发布 OTA。请先提交合并到 main（紧急情况可设 ALLOW_DIRTY=1）。" >&2
+    exit 1
+  fi
+fi
+
+if [[ "${GITHUB_ACTIONS:-false}" != "true" && "${ALLOW_NON_MAIN:-0}" != "1" ]]; then
+  CURRENT_BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  if [[ "${CURRENT_BRANCH}" != "main" ]]; then
+    echo "Error: 本地发布 OTA 必须在 main 分支执行（当前分支：'${CURRENT_BRANCH:-detached}'；紧急情况可设 ALLOW_NON_MAIN=1）。" >&2
+    exit 1
+  fi
+  if git rev-parse --verify origin/main >/dev/null 2>&1; then
+    LOCAL_HEAD="$(git rev-parse HEAD)"
+    REMOTE_HEAD="$(git rev-parse origin/main)"
+    if [[ "${LOCAL_HEAD}" != "${REMOTE_HEAD}" ]]; then
+      echo "Error: 本地 main (${LOCAL_HEAD:0:7}) 与 origin/main (${REMOTE_HEAD:0:7}) 不一致，请先同步后再发版。" >&2
+      exit 1
+    fi
+  fi
+fi
+
+# Guard 2: enforce strictly increasing version compared to live OTA source.json
+if [[ "${ALLOW_SAME_VERSION:-0}" != "1" ]]; then
+  CURRENT_OTA_VERSION="$(python3 - "${OTA_BASE_URL%/}/source.json" "${OUTPUT_DIR}/source.json" <<'PY'
+import json
+import os
+import sys
+import urllib.request
+
+url, local_path = sys.argv[1], sys.argv[2]
+data = None
+try:
+    with urllib.request.urlopen(url, timeout=8) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+except Exception:
+    if os.path.exists(local_path):
+        try:
+            with open(local_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            data = None
+
+if isinstance(data, dict):
+    apps = data.get("apps") or []
+    if apps and isinstance(apps[0], dict):
+        print(apps[0].get("version", ""))
+PY
+)"
+
+  if [[ -n "${CURRENT_OTA_VERSION}" ]]; then
+    python3 - "${VERSION}" "${CURRENT_OTA_VERSION}" <<'PY'
+import sys
+
+def parse(v):
+    return tuple(int(x) for x in v.split("."))
+
+new_v, cur_v = sys.argv[1], sys.argv[2]
+try:
+    new_t, cur_t = parse(new_v), parse(cur_v)
+except ValueError:
+    sys.exit(0)
+
+if new_t <= cur_t:
+    suggested = f"{cur_t[0]}.{cur_t[1]}.{cur_t[2] + 1}"
+    sys.stderr.write(
+        f"Error: OTA 版本号必须严格大于当前线上版本（当前：{cur_v}，本次：{new_v}），否则客户端无法检测更新。\n"
+        f"建议使用下一个版本号：{suggested}（或使用 ./scripts/release.sh --patch）。\n"
+    )
+    sys.exit(1)
+PY
+  fi
+fi
 
 TEMP_KEY_FILE=""
 CONTROL_PATH="$(mktemp -u /tmp/ios-ota-ssh-XXXXXX)"

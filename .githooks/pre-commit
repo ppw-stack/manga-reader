@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${ALLOW_MAIN_COMMIT:-0}" == "1" ]]; then
+  exit 0
+fi
+
+BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+if [[ "${BRANCH}" == "main" || "${BRANCH}" == "master" ]]; then
+  cat >&2 <<'EOF'
+Error: 禁止直接在主分支（main/master）提交代码。
+请先切出特性或修复分支再提交，例如：
+  git checkout -b feat/<short-name>
+  git checkout -b fix/<short-name>
+  git checkout -b chore/<short-name>
+EOF
+  exit 1
+fi
