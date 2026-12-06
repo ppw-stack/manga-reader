@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import MangaReaderCore
 
 final class TrackingSyncTests: XCTestCase {
@@ -73,5 +74,134 @@ final class TrackingSyncTests: XCTestCase {
 
         let alJSON = Data(#"{"data":{"Media":{"mediaListEntry":{"progress":12,"progressVolumes":5}}}}"#.utf8)
         XCTAssertEqual(TrackingSyncService.parseAniListMediaProgress(from: alJSON), 12)
+    }
+
+    func testHighConfidenceAutoBindCandidateSelection() {
+        let unrelated = MetadataCandidate(
+            id: "bgm_1",
+            provider: .bangumi,
+            subjectID: 1,
+            title: "完全不相关的作品",
+            originalTitle: "Unrelated Work",
+            aliases: [],
+            author: nil,
+            summary: "",
+            tags: [],
+            coverURL: nil,
+            isOngoing: nil,
+            score: 7.0
+        )
+        let exact = MetadataCandidate(
+            id: "bgm_305429",
+            provider: .bangumi,
+            subjectID: 305429,
+            title: "葬送的芙莉莲",
+            originalTitle: "葬送のフリーレン",
+            aliases: ["Frieren"],
+            author: "山田钟人",
+            summary: "",
+            tags: [],
+            coverURL: nil,
+            isOngoing: true,
+            score: 8.6
+        )
+
+        XCTAssertEqual(
+            TrackingSyncService.selectHighConfidenceCandidate(
+                forTitle: "[某汉化组] 葬送的芙莉莲 (1-12)",
+                from: [unrelated, exact]
+            )?.subjectID,
+            305429
+        )
+        XCTAssertNil(
+            TrackingSyncService.selectHighConfidenceCandidate(
+                forTitle: "海贼王",
+                from: [unrelated, exact]
+            )
+        )
+    }
+
+    @MainActor
+    func testAutoBindFromMetadataRespectsPrivacyExistingAndDismissed() throws {
+        let schema = Schema([ComicSeries.self, ComicVolume.self, TrackingBinding.self, SmartCollection.self])
+        let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        let context = container.mainContext
+
+        let suite = "TrackingSyncTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = TrackingSyncService(defaults: defaults)
+
+        let series = ComicSeries(title: "葬送的芙莉莲")
+        context.insert(series)
+
+        let bgmCandidate = MetadataCandidate(
+            id: "bgm_305429",
+            provider: .bangumi,
+            subjectID: 305429,
+            title: "葬送的芙莉莲",
+            originalTitle: "葬送のフリーレン",
+            aliases: [],
+            author: nil,
+            summary: "",
+            tags: [],
+            coverURL: nil,
+            isOngoing: true,
+            score: 8.6
+        )
+        let mdCandidate = MetadataCandidate(
+            id: "md_99",
+            provider: .mangadex,
+            subjectID: 99,
+            title: "Frieren",
+            originalTitle: nil,
+            aliases: [],
+            author: nil,
+            summary: "",
+            tags: [],
+            coverURL: nil,
+            isOngoing: true,
+            score: nil
+        )
+
+        // MangaDex 不支持追踪，不创建绑定
+        XCTAssertNil(service.autoBindFromMetadataCandidate(mdCandidate, to: series, context: context))
+
+        // Bangumi 自动创建绑定
+        let created = try XCTUnwrap(service.autoBindFromMetadataCandidate(bgmCandidate, to: series, context: context))
+        XCTAssertEqual(created.providerEnum, .bangumi)
+        XCTAssertEqual(created.remoteSubjectID, "305429")
+        XCTAssertEqual(created.remoteScore, 8.6)
+
+        // 已有绑定时不覆盖
+        let secondCandidate = MetadataCandidate(
+            id: "bgm_999",
+            provider: .bangumi,
+            subjectID: 999,
+            title: "葬送的芙莉莲 剧场版",
+            originalTitle: nil,
+            aliases: [],
+            author: nil,
+            summary: "",
+            tags: [],
+            coverURL: nil,
+            isOngoing: false,
+            score: 7.5
+        )
+        XCTAssertNil(service.autoBindFromMetadataCandidate(secondCandidate, to: series, context: context))
+
+        // 手动解除关联后不再自动绑回；清除标记后恢复允许
+        context.delete(created)
+        try context.save()
+        service.markAutoBindDismissed(seriesID: series.id, provider: .bangumi)
+        XCTAssertNil(service.autoBindFromMetadataCandidate(bgmCandidate, to: series, context: context))
+
+        service.clearAutoBindDismissed(seriesID: series.id, provider: .bangumi)
+        XCTAssertNotNil(service.autoBindFromMetadataCandidate(bgmCandidate, to: series, context: context))
+
+        // 隐私书架绝不自动绑定
+        let privateSeries = ComicSeries(title: "葬送的芙莉莲", isPrivateVault: true)
+        context.insert(privateSeries)
+        XCTAssertNil(service.autoBindFromMetadataCandidate(bgmCandidate, to: privateSeries, context: context))
     }
 }

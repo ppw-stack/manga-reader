@@ -197,6 +197,14 @@ struct ComicDetailView: View {
             if series.sourceType == .kavita && (series.summary.isEmpty || series.author == "Kavita" || series.tags.isEmpty || hasInvalidOrder) {
                 await refreshKavitaMetadata()
             }
+            let autoBound = await TrackingSyncService.shared.autoBindIfPossible(
+                series: series,
+                incognitoMode: readerSettings.incognitoMode,
+                context: modelContext
+            )
+            for binding in autoBound {
+                syncSingleBinding(binding)
+            }
         }
         .sheet(isPresented: $showMetadataMatchSheet) {
             MetadataMatchSheet(series: series)
@@ -828,6 +836,7 @@ struct ComicDetailView: View {
                                     Label("立即同步进度", systemImage: "arrow.triangle.2.circlepath")
                                 }
                                 Button(role: .destructive) {
+                                    TrackingSyncService.shared.markAutoBindDismissed(seriesID: series.id, provider: binding.providerEnum)
                                     modelContext.delete(binding)
                                     try? modelContext.save()
                                     trackingBanner = "已解除 \(binding.providerEnum.displayName) 关联"

@@ -203,6 +203,7 @@ struct TrackingBindSheet: View {
             modelContext.insert(newBinding)
             binding = newBinding
         }
+        TrackingSyncService.shared.clearAutoBindDismissed(seriesID: series.id, provider: selectedProvider)
         try? modelContext.save()
         onBound(binding)
         dismiss()

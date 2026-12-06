@@ -720,6 +720,9 @@ public final class MetadataScraperService: @unchecked Sendable {
             }
         }
 
+        // 若元数据来自 Bangumi / AniList，顺手建立进度追踪关联（不覆盖已有绑定、隐私书架不绑定）
+        TrackingSyncService.shared.autoBindFromMetadataCandidate(enriched, to: series, context: context)
+
         try? context.save()
         AppLogger.info(.metadata, "apply done series='\(series.title)' author='\(series.author)' summaryLen=\(series.summary.count) tags=\(series.tags.count)")
     }

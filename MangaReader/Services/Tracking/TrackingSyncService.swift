@@ -96,18 +96,189 @@ public enum TrackingSyncDecision: Sendable, Equatable {
 public final class TrackingSyncService: @unchecked Sendable {
     public static let shared = TrackingSyncService()
 
+    private static let dismissedAutoBindDefaultsKey = "com.mangareader.tracking.dismissedAutoBind"
+
     private let session: URLSession
     private let authService: TrackingAuthService
     public let retryQueue: TrackingRetryQueue
+    private let defaults: UserDefaults
+    private let autoBindLock = NSLock()
+    private var autoBindMissKeys = Set<String>()
 
     public init(
         session: URLSession = .shared,
         authService: TrackingAuthService = .shared,
-        retryQueue: TrackingRetryQueue = TrackingRetryQueue()
+        retryQueue: TrackingRetryQueue = TrackingRetryQueue(),
+        defaults: UserDefaults = .standard
     ) {
         self.session = session
         self.authService = authService
         self.retryQueue = retryQueue
+        self.defaults = defaults
+    }
+
+    // MARK: - Automatic Tracking Binding (高置信度自动关联 + 尊重手动解除关联)
+
+    private static func autoBindKey(seriesID: UUID, provider: TrackingProvider) -> String {
+        "\(seriesID.uuidString)_\(provider.rawValue)"
+    }
+
+    public func markAutoBindDismissed(seriesID: UUID, provider: TrackingProvider) {
+        let key = Self.autoBindKey(seriesID: seriesID, provider: provider)
+        autoBindLock.lock()
+        var set = Set(defaults.stringArray(forKey: Self.dismissedAutoBindDefaultsKey) ?? [])
+        set.insert(key)
+        defaults.set(Array(set), forKey: Self.dismissedAutoBindDefaultsKey)
+        autoBindLock.unlock()
+    }
+
+    public func clearAutoBindDismissed(seriesID: UUID, provider: TrackingProvider) {
+        let key = Self.autoBindKey(seriesID: seriesID, provider: provider)
+        autoBindLock.lock()
+        var set = Set(defaults.stringArray(forKey: Self.dismissedAutoBindDefaultsKey) ?? [])
+        set.remove(key)
+        defaults.set(Array(set), forKey: Self.dismissedAutoBindDefaultsKey)
+        autoBindMissKeys.remove(key)
+        autoBindLock.unlock()
+    }
+
+    public func isAutoBindDismissed(seriesID: UUID, provider: TrackingProvider) -> Bool {
+        let key = Self.autoBindKey(seriesID: seriesID, provider: provider)
+        autoBindLock.lock()
+        defer { autoBindLock.unlock() }
+        let set = Set(defaults.stringArray(forKey: Self.dismissedAutoBindDefaultsKey) ?? [])
+        return set.contains(key)
+    }
+
+    private func hasAutoBindMissedThisSession(key: String) -> Bool {
+        autoBindLock.lock()
+        defer { autoBindLock.unlock() }
+        return autoBindMissKeys.contains(key)
+    }
+
+    private func markAutoBindMissedThisSession(key: String) {
+        autoBindLock.lock()
+        autoBindMissKeys.insert(key)
+        autoBindLock.unlock()
+    }
+
+    /// 从候选列表中挑选首个高置信度标题匹配条目，防止误绑定
+    public static func selectHighConfidenceCandidate(
+        forTitle title: String,
+        from candidates: [MetadataCandidate]
+    ) -> MetadataCandidate? {
+        let queryKeywords = MangaTitleCleaner.extractSearchKeywords(from: title)
+        guard !queryKeywords.isEmpty else { return nil }
+        for candidate in candidates {
+            let titles = [candidate.title, candidate.originalTitle].compactMap { $0 } + candidate.aliases
+            let matched = queryKeywords.contains { kw in
+                MangaTitleCleaner.isHighConfidenceMatch(query: kw, candidateTitles: titles)
+            }
+            if matched {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    /// 刮削元数据选中或自动命中 Bangumi / AniList 条目时，顺手建立进度追踪关联（不覆盖已有绑定、尊重手动解除关联、隐私书架不绑定）
+    @MainActor
+    @discardableResult
+    public func autoBindFromMetadataCandidate(
+        _ candidate: MetadataCandidate,
+        to series: ComicSeries,
+        context: ModelContext
+    ) -> TrackingBinding? {
+        guard !series.isPrivateVault,
+              let provider = TrackingProvider(metadataProvider: candidate.provider),
+              !isAutoBindDismissed(seriesID: series.id, provider: provider) else {
+            return nil
+        }
+
+        let seriesID = series.id
+        let allBindings = (try? context.fetch(FetchDescriptor<TrackingBinding>())) ?? []
+        if allBindings.contains(where: { $0.series?.id == seriesID && $0.provider == provider.rawValue }) {
+            return nil
+        }
+
+        let binding = TrackingBinding(
+            provider: provider,
+            remoteSubjectID: String(candidate.subjectID),
+            remoteTitle: candidate.title,
+            remoteScore: candidate.score,
+            series: series
+        )
+        context.insert(binding)
+        try? context.save()
+        AppLogger.info(.tracking, "自动关联成功（来自元数据） provider=\(provider.rawValue) series='\(series.title)' subjectID=\(candidate.subjectID)")
+        return binding
+    }
+
+    /// 对用户已授权且尚未关联的平台，按作品标题做一次高置信度检索并自动创建追踪绑定
+    @MainActor
+    @discardableResult
+    public func autoBindIfPossible(
+        series: ComicSeries,
+        incognitoMode: Bool,
+        context: ModelContext,
+        scraper: MetadataScraperService = .shared
+    ) async -> [TrackingBinding] {
+        guard !Self.shouldBlockTracking(incognitoMode: incognitoMode, isPrivateVault: series.isPrivateVault) else {
+            return []
+        }
+
+        let seriesID = series.id
+        let existingBindings = ((try? context.fetch(FetchDescriptor<TrackingBinding>())) ?? [])
+            .filter { $0.series?.id == seriesID }
+        let boundProviders = Set(existingBindings.map(\.provider))
+
+        let pendingProviders = TrackingProvider.allCases.filter { provider in
+            guard authService.loadCredential(for: provider) != nil else { return false }
+            guard !boundProviders.contains(provider.rawValue) else { return false }
+            guard !isAutoBindDismissed(seriesID: seriesID, provider: provider) else { return false }
+            let key = Self.autoBindKey(seriesID: seriesID, provider: provider)
+            return !hasAutoBindMissedThisSession(key: key)
+        }
+        guard !pendingProviders.isEmpty else { return [] }
+
+        var created: [TrackingBinding] = []
+        for provider in pendingProviders {
+            let key = Self.autoBindKey(seriesID: seriesID, provider: provider)
+            let candidates: [MetadataCandidate]
+            do {
+                candidates = try await scraper.search(query: series.title, provider: provider.metadataProvider)
+            } catch {
+                AppLogger.warning(.tracking, "自动关联检索失败 provider=\(provider.rawValue) series='\(series.title)' err=\(error.localizedDescription)")
+                continue
+            }
+
+            guard let matched = Self.selectHighConfidenceCandidate(forTitle: series.title, from: candidates) else {
+                markAutoBindMissedThisSession(key: key)
+                AppLogger.info(.tracking, "自动关联未命中高置信度条目 provider=\(provider.rawValue) series='\(series.title)'")
+                continue
+            }
+
+            // 异步检索返回后再确认一次未被其他流程并发绑定
+            let latestBindings = ((try? context.fetch(FetchDescriptor<TrackingBinding>())) ?? [])
+                .filter { $0.series?.id == seriesID }
+            guard !latestBindings.contains(where: { $0.provider == provider.rawValue }) else { continue }
+
+            let binding = TrackingBinding(
+                provider: provider,
+                remoteSubjectID: String(matched.subjectID),
+                remoteTitle: matched.title,
+                remoteScore: matched.score,
+                series: series
+            )
+            context.insert(binding)
+            created.append(binding)
+            AppLogger.info(.tracking, "自动关联成功 provider=\(provider.rawValue) series='\(series.title)' subjectID=\(matched.subjectID)")
+        }
+
+        if !created.isEmpty {
+            try? context.save()
+        }
+        return created
     }
 
     /// 隐私强隔离判定：无痕模式或隐私书架严禁发出任何第三方追踪网络请求

@@ -24,6 +24,14 @@ public enum TrackingProvider: String, CaseIterable, Codable, Sendable, Identifia
         case .anilist: return .anilist
         }
     }
+
+    public init?(metadataProvider: MetadataSourceProvider) {
+        switch metadataProvider {
+        case .bangumi: self = .bangumi
+        case .anilist: self = .anilist
+        case .auto, .mangadex: return nil
+        }
+    }
 }
 
 /// 第三方进度追踪绑定模型（Bangumi / AniList，SPEC v1.2 §3.1 & §5）

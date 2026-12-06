@@ -2280,7 +2280,7 @@ struct ImmersiveReaderView: View {
         try? modelContext.save()
     }
 
-    /// 退出阅读器时异步上报第三方追踪进度（无痕模式与隐私书架强制零请求，断网自动入队，SPEC v1.2 §3.1）
+    /// 退出阅读器时异步上报第三方追踪进度（未关联时自动尝试高置信度关联，无痕模式与隐私书架强制零请求，断网自动入队，SPEC v1.2 §3.1）
     private func syncThirdPartyTrackingOnExit() {
         guard let series = volume.series else { return }
         guard !TrackingSyncService.shouldBlockTracking(
@@ -2290,22 +2290,32 @@ struct ImmersiveReaderView: View {
             return
         }
         let seriesID = series.id
-        let allBindings = (try? modelContext.fetch(FetchDescriptor<TrackingBinding>())) ?? []
-        let targets = allBindings.filter { $0.series?.id == seriesID }
-        guard !targets.isEmpty else { return }
+        let incognitoMode = settings.incognitoMode
+        let context = modelContext
 
-        let progress = TrackingSyncService.computeLocalProgress(for: series)
-        let snapshots = targets.map { ($0.providerEnum, $0.remoteSubjectID) }
-        Task.detached(priority: .utility) {
-            for (provider, subjectID) in snapshots {
-                _ = await TrackingSyncService.shared.syncBinding(
-                    provider: provider,
-                    subjectID: subjectID,
-                    localProgress: progress.completedVolumeCount,
-                    isCompleted: progress.isFullyCompleted,
-                    incognitoMode: false,
-                    isPrivateVault: false
-                )
+        Task { @MainActor in
+            _ = await TrackingSyncService.shared.autoBindIfPossible(
+                series: series,
+                incognitoMode: incognitoMode,
+                context: context
+            )
+            let allBindings = (try? context.fetch(FetchDescriptor<TrackingBinding>())) ?? []
+            let targets = allBindings.filter { $0.series?.id == seriesID }
+            guard !targets.isEmpty else { return }
+
+            let progress = TrackingSyncService.computeLocalProgress(for: series)
+            let snapshots = targets.map { ($0.providerEnum, $0.remoteSubjectID) }
+            Task.detached(priority: .utility) {
+                for (provider, subjectID) in snapshots {
+                    _ = await TrackingSyncService.shared.syncBinding(
+                        provider: provider,
+                        subjectID: subjectID,
+                        localProgress: progress.completedVolumeCount,
+                        isCompleted: progress.isFullyCompleted,
+                        incognitoMode: false,
+                        isPrivateVault: false
+                    )
+                }
             }
         }
     }
