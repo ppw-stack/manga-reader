@@ -198,7 +198,8 @@ final class TrackingAuthCallbackTests: XCTestCase {
             _ = try await service.verifyAndSaveToken(provider: .anilist, accessToken: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9\n")
             XCTFail("Expected truncated token to be rejected")
         } catch {
-            XCTAssertEqual(error.localizedDescription, TrackingAuthService.truncatedAniListTokenMessage)
+            XCTAssertEqual(error as? TrackingAuthError, .truncatedToken)
+            XCTAssertTrue(error.localizedDescription.hasPrefix("令牌不完整"))
         }
         XCTAssertNil(service.loadCredential(for: .anilist))
     }

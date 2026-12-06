@@ -57,11 +57,12 @@ public struct TrackingCredential: Codable, Sendable, Equatable {
     }
 }
 
-public enum TrackingAuthError: Error, LocalizedError {
+public enum TrackingAuthError: Error, LocalizedError, Equatable {
     case emptyToken
     case unauthorized
     case oauthCancelled
     case missingOAuthCallbackToken
+    case truncatedToken
     case invalidResponse(String)
     case httpError(Int)
 
@@ -69,6 +70,8 @@ public enum TrackingAuthError: Error, LocalizedError {
         switch self {
         case .emptyToken:
             return "请输入有效的 Access Token"
+        case .truncatedToken:
+            return "令牌不完整：AniList 的 access_token 是用两个「.」分成三段的长字符串，你粘贴的内容只有其中一段。请重新全选复制，确保一直选到结尾。"
         case .unauthorized:
             return "令牌无效或已过期，请检查后重试"
         case .oauthCancelled:
@@ -283,7 +286,7 @@ public final class TrackingAuthService: @unchecked Sendable {
         let trimmed = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TrackingAuthError.emptyToken }
         if provider == .anilist, Self.looksLikeTruncatedJWT(trimmed) {
-            throw TrackingAuthError.invalidResponse(Self.truncatedAniListTokenMessage)
+            throw TrackingAuthError.truncatedToken
         }
 
         let profile: (username: String, nickname: String?)
@@ -546,9 +549,6 @@ public final class TrackingAuthService: @unchecked Sendable {
     public static func looksLikeTruncatedJWT(_ value: String) -> Bool {
         value.hasPrefix("eyJ") && value.filter { $0 == "." }.count < 2
     }
-
-    public static let truncatedAniListTokenMessage =
-        "令牌不完整：AniList 的 access_token 是用两个「.」分成三段的长字符串，你粘贴的内容只有其中一段。请重新全选复制，确保一直选到结尾。"
 
     /// 解析用户手动粘贴的内容：完整回调链接、URL 片段（`access_token=...&token_type=Bearer`）或裸 access_token。
     public static func extractAccessToken(fromPastedInput input: String) -> String? {
