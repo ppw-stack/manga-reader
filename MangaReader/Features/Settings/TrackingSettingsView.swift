@@ -173,6 +173,7 @@ struct TrackingLoginSheet: View {
                             Text(TrackingAuthService.anilistAuthPinRedirectURI)
                                 .font(.system(.caption, design: .monospaced))
                             Text("授权完成后页面会直接显示 access_token，复制到这里即可。")
+                            Text("完整令牌很长，由两个「.」分成三段；复制时请全选到结尾，只复制到第一个「.」会提示令牌不完整。")
                         }
                     }
                 }

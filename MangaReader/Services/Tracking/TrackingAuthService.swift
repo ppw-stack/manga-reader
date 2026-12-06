@@ -282,6 +282,9 @@ public final class TrackingAuthService: @unchecked Sendable {
     ) async throws -> TrackingCredential {
         let trimmed = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TrackingAuthError.emptyToken }
+        if provider == .anilist, Self.looksLikeTruncatedJWT(trimmed) {
+            throw TrackingAuthError.invalidResponse(Self.truncatedAniListTokenMessage)
+        }
 
         let profile: (username: String, nickname: String?)
         do {
@@ -538,6 +541,14 @@ public final class TrackingAuthService: @unchecked Sendable {
         return URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "access_token" })?.value.flatMap(decodeTokenParameter)
     }
+
+    /// AniList access_token 是 `头部.载荷.签名` 三段式 JWT；以 `eyJ` 开头却不足两个 `.`，说明复制时只选到了一部分。
+    public static func looksLikeTruncatedJWT(_ value: String) -> Bool {
+        value.hasPrefix("eyJ") && value.filter { $0 == "." }.count < 2
+    }
+
+    public static let truncatedAniListTokenMessage =
+        "令牌不完整：AniList 的 access_token 是用两个「.」分成三段的长字符串，你粘贴的内容只有其中一段。请重新全选复制，确保一直选到结尾。"
 
     /// 解析用户手动粘贴的内容：完整回调链接、URL 片段（`access_token=...&token_type=Bearer`）或裸 access_token。
     public static func extractAccessToken(fromPastedInput input: String) -> String? {

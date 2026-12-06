@@ -177,6 +177,32 @@ final class TrackingAuthCallbackTests: XCTestCase {
         XCTAssertNil(service.loadCredential(for: .anilist))
     }
 
+    func testTruncatedAniListJWTIsRejectedBeforeNetwork() async {
+        XCTAssertTrue(TrackingAuthService.looksLikeTruncatedJWT("eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9"))
+        XCTAssertTrue(TrackingAuthService.looksLikeTruncatedJWT("eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiIifQ"))
+        XCTAssertFalse(TrackingAuthService.looksLikeTruncatedJWT("eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiIifQ.c2lnbmF0dXJl"))
+        XCTAssertFalse(TrackingAuthService.looksLikeTruncatedJWT("legacy_opaque_token"))
+
+        MockTrackingAuthURLProtocol.handler = { _ in
+            XCTFail("A truncated token must be rejected before any network request")
+            throw URLError(.badServerResponse)
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockTrackingAuthURLProtocol.self]
+        let (defaults, cleanup) = makeDefaults()
+        defer { cleanup() }
+        let store = InMemorySecretStore()
+        let service = TrackingAuthService(session: URLSession(configuration: configuration), keychain: store, defaults: defaults)
+
+        do {
+            _ = try await service.verifyAndSaveToken(provider: .anilist, accessToken: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9\n")
+            XCTFail("Expected truncated token to be rejected")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, TrackingAuthService.truncatedAniListTokenMessage)
+        }
+        XCTAssertNil(service.loadCredential(for: .anilist))
+    }
+
     func testClientIDMemoryOnlyStoresNonEmptyValues() {
         let (defaults, cleanup) = makeDefaults()
         defer { cleanup() }
